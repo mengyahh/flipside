@@ -1,4 +1,4 @@
-// 翻背面：共創（登入、上傳、我的上傳、管理頁）
+// 翻背面：參與共編（登入、上傳、確認、排行榜、我的上傳、管理頁）
 // 只有進入這些頁面才會載入，一般查商品的人不會下載 Supabase 的程式
 const SB_LIB = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm';
 const BUCKET = 'label-photos';
@@ -10,7 +10,8 @@ const STATUS = {
   confirming: ['確認中', '正在請其他人對照確認。'],
   approved: ['已通過', '會在下次更新時上線。'],
   rejected: ['未採用', ''],
-  needs_review: ['需要再看一下', '有人覺得文字和照片不一樣，站長會再檢查。'],
+  needs_review: ['需要再看一下', '有人回報照片有問題，站長會再檢查。'],
+  published: ['已上線', '謝謝你！資料已經更新到網站上。'],
 };
 
 let C; // app.js 傳進來的共用工具
@@ -60,7 +61,7 @@ export async function view(name, params, ctx) {
     return;
   }
   if (location.hash !== hash) return; // 載入期間使用者已經換頁
-  const fn = { contribute: viewHub, upload: viewUpload, mine: viewMine, admin: viewAdmin }[name];
+  const fn = { contribute: viewHub, upload: viewUpload, mine: viewMine, admin: viewAdmin, confirm: viewConfirm, rank: viewRank }[name];
   return fn(params);
 }
 
@@ -118,16 +119,22 @@ function accountBar(ses) {
 
 // ---------- 入口頁 ----------
 async function viewHub() {
-  document.title = '幫忙補資料｜翻背面';
+  document.title = '參與共編｜翻背面';
   const ses = await session();
-  C.main.innerHTML = `<div class="stack"><h1>幫忙補資料</h1>
-    <p>拍下商品背面的成分表和營養標示，由站長轉成文字，再請另外三個人對照確認，都沒問題才會上線。</p>
-    <p class="small muted">有空再幫就好，不用勉強。每一張照片都很有幫助，謝謝你。</p>
-    <a class="btn primary block" href="#/upload">拍照上傳</a>
-    <a class="btn block" href="#/mine">我的上傳</a>
-    <section class="card"><h2>幫忙確認文字</h2><p class="muted small">對照照片檢查轉出來的文字有沒有打錯。即將開放。</p></section>
-    ${accountBar(ses)}
-    <p class="small"><a href="#/about" data-about-upload>收集哪些資料、照片怎麼使用</a></p>
+  let count = null;
+  try { const { data } = await sb.rpc('confirm_count'); count = data; } catch {}
+  C.main.innerHTML = `<div class="stack"><h1>參與共編</h1>
+    <section class="card intro">
+      <p>翻背面沒有廣告、不賣東西，也不靠這個網站賺錢，是由個人自己出時間維護的。</p>
+      <p>老實說，架上的商品太多、包裝又常常改，只靠一個人整理不完，也一定會有看錯的地方。所以想請你一起幫忙：有人拍照、有人對照檢查，每一筆資料都要經過三個不同的人看過，才算確認。</p>
+      <p class="small muted">有空再幫就好，幫一筆也很好。你的每一張照片、每一次確認，都會讓下一個翻背面的人看得更安心。謝謝你。</p>
+    </section>
+    <a class="card choice" href="#/upload"><strong>拍照上傳</strong>
+      <span>手上有商品嗎？拍下背面的成分表和營養標示。網站上已經有的商品也歡迎拍，可以幫忙確認舊資料。</span></a>
+    <a class="card choice" href="#/confirm"><strong>幫忙確認${count ? `<span class="badge st-confirming">${count} 筆等待確認</span>` : ''}</strong>
+      <span>對照照片，檢查文字有沒有打錯；打錯了可以直接修正。需要 Google 登入。</span></a>
+    <p class="center small"><a href="#/rank">確認排行榜</a> · <a href="#/mine">我的上傳</a> · <a href="#/about" data-about-upload>收集哪些資料</a></p>
+    ${ses ? accountBar(ses) : ''}
   </div>`;
   bindLogin(() => C.route());
   bindAboutJump();
@@ -193,6 +200,21 @@ function itemHTML(n, { code = '', name = '', stores = [], other = '' } = {}) {
     <textarea id="upNote-${n}" class="field" data-note rows="2" maxlength="200" placeholder="例如：這是新包裝"></textarea>
     <p class="small item-msg" data-msg role="status" aria-live="polite"></p>
   </section>`;
+}
+
+// 網站上現有的資料，轉成和轉寫相同的格式
+function siteData(p) {
+  const n = p.nutrition;
+  return {
+    product_name: `${C.brandName(p.brand)} ${p.name}${p.flavor ? ' ' + p.flavor : ''}`.trim(),
+    ingredients_raw: p.ingredients?.raw || null,
+    allergens_raw: p.allergens?.raw || null,
+    diet: C.DIETS[p.diet] || p.diet || null,
+    nutrition: n ? { basis: n.basis || 'solid', serving_size: n.serving?.size ?? null, serving_unit: n.serving?.unit ?? null,
+      servings_per_pack: n.servingsPerPack ?? null, per_serving: n.perServing || {}, per_100: n.per100 || {} } : null,
+    origin: p.origin?.country || null,
+    other_notes: null,
+  };
 }
 
 async function viewUpload(params) {
@@ -379,6 +401,11 @@ async function viewUpload(params) {
       }
       const { error: e3 } = await sb.from('submissions').update({ photos: keys, status: 'pending' }).eq('id', id);
       if (e3) throw e3;
+      // 網站上已有的商品：直接用網站上的文字當第一個版本，請大家對照照片確認（失敗就留給站長處理）
+      if (it.matched) {
+        const { error: e4 } = await sb.rpc('start_from_site', { sid: id, data: siteData(it.matched) });
+        if (e4) console.warn('start_from_site', e4); else it.direct = true;
+      }
     } catch (err) {
       if (id) { // 清掉沒傳完的
         try {
@@ -390,7 +417,7 @@ async function viewUpload(params) {
     }
   }
 
-  let sentTotal = 0;
+  let sentTotal = 0, sentDirect = 0;
   on('submit', async (e) => {
     e.preventDefault();
     const msg = (t, bad) => { const m = C.$('#upMsg'); m.textContent = t; m.classList.toggle('err', !!bad); };
@@ -417,7 +444,7 @@ async function viewUpload(params) {
       try {
         msg(`${pre}上傳中…`);
         await sendOne(it, rows[i], (t) => msg(pre + t));
-        sentTotal++;
+        sentTotal++; if (it.direct) sentDirect++;
         items.delete(it.el.dataset.item); it.el.remove();
       } catch (err) {
         console.error(err);
@@ -428,7 +455,8 @@ async function viewUpload(params) {
       }
     }
     C.main.innerHTML = `<div class="stack"><h1>收到了，謝謝你！</h1>
-      <p>${sentTotal > 1 ? `一共收到 ${sentTotal} 項商品。` : ''}站長會把照片轉成文字，再請其他人對照確認。${isAnon(ses) ? '免登入的上傳由站長人工處理，會慢一點。' : ''}</p>
+      <p>${sentTotal > 1 ? `一共收到 ${sentTotal} 項商品。` : ''}${sentDirect === sentTotal ? '網站上已經有這些商品，會直接請其他人對照你的照片確認資料。' : sentDirect ? `其中 ${sentDirect} 項網站上已經有，會直接請其他人對照確認；其他的由站長轉成文字後再請大家確認。` : '站長會把照片轉成文字，再請其他人對照確認。'}${isAnon(ses) && sentDirect < sentTotal ? '免登入的上傳由站長人工處理，會慢一點。' : ''}</p>
+      <p class="small muted">也可以幫忙確認別人上傳的資料：<a href="#/confirm">幫忙確認</a></p>
       <a class="btn primary block" href="#/upload">再上傳</a>
       <a class="btn block" href="#/mine">看我的上傳</a></div>`;
     window.scrollTo(0, 0);
@@ -462,7 +490,10 @@ async function viewMine() {
     .eq('user_id', ses.user.id).order('created_at', { ascending: false }).limit(50);
   if (error) { C.main.innerHTML = `<div class="empty"><p>${C.esc(friendly(error))}</p></div>`; return; }
   const urls = await signed(data.flatMap((s) => s.photos.map((k) => `${s.id}/${k}.jpg`)));
+  let reviewed = 0;
+  if (!isAnon(ses)) { try { const { data: n } = await sb.rpc('my_review_count'); reviewed = n || 0; } catch {} }
   C.main.innerHTML = `<div class="stack"><h1>我的上傳</h1>${accountBar(ses)}
+    ${reviewed ? `<p class="small">你已經幫忙確認 ${reviewed} 筆，謝謝！ <a href="#/rank">排行榜</a></p>` : ''}
     ${data.length ? `<ul class="list">${data.map((s) => {
       const [label, desc] = STATUS[s.status] || [s.status, ''];
       const p = s.product_id && C.DB.byId.get(s.product_id);
@@ -516,7 +547,7 @@ const PROMPT = (s, p) => `請把附上的食品包裝照片，逐字轉成文字
 }
 ${s.name_hint || p ? `\n參考：這項商品可能是「${s.name_hint || C.brandName(p.brand) + ' ' + p.name}」${s.barcode ? `，條碼 ${s.barcode}` : ''}。` : ''}`;
 
-const ADMIN_TABS = [['pending', '待處理'], ['needs_review', '需再看'], ['confirming', '確認中'], ['approved', '已通過'], ['rejected', '未採用'], ['uploading', '未完成']];
+const ADMIN_TABS = [['pending', '待處理'], ['needs_review', '需再看'], ['confirming', '確認中'], ['approved', '已通過'], ['published', '已上線'], ['rejected', '未採用'], ['uploading', '未完成']];
 const NUT_KEYS = ['kcal', 'protein', 'fat', 'satFat', 'transFat', 'carb', 'sugar', 'sodium'];
 
 async function viewAdmin(params) {
@@ -545,12 +576,13 @@ async function viewAdmin(params) {
   const ids = subs.map((s) => s.id);
   const { data: trs } = ids.length ? await sb.from('transcriptions').select('*').in('submission_id', ids).eq('active', true) : { data: [] };
   const trBy = Object.fromEntries((trs || []).map((t) => [t.submission_id, t]));
+  const { data: cfs } = ids.length ? await sb.from('confirmations').select('submission_id, transcription_id, verdict, comment').in('submission_id', ids) : { data: [] };
   const urls = await signed(subs.flatMap((s) => s.photos.map((k) => `${s.id}/${k}.jpg`)));
 
   C.main.innerHTML = `<div class="stack admin"><h1>管理</h1>${accountBar(ses)}
     <nav class="chips" aria-label="狀態">${ADMIN_TABS.map(([k, n]) => `<a class="chip" href="#/admin?s=${k}"${k === tab ? ' aria-current="true"' : ''}>${n}</a>`).join('')}</nav>
     <p class="small muted">${subs.length} 筆${subs.length === 40 ? '（只列前 40 筆）' : ''}。Google 登入的排在前面，免登入的在後面。</p>
-    ${subs.map((s) => adminCard(s, trBy[s.id], urls)).join('') || '<div class="empty"><p>沒有資料。</p></div>'}
+    ${subs.map((s) => adminCard(s, trBy[s.id], urls, (cfs || []).filter((c) => c.submission_id === s.id))).join('') || '<div class="empty"><p>沒有資料。</p></div>'}
   </div>`;
   bindLogin(() => C.route());
 
@@ -609,13 +641,8 @@ async function viewAdmin(params) {
   });
 }
 
-function adminCard(s, t, urls) {
+function adminCard(s, t, urls, cf = []) {
   const p = s.product_id && C.DB.byId.get(s.product_id);
-  const n = t?.nutrition || {};
-  const nutRow = ([k, name]) => `<tr><th scope="row">${name}</th>
-    <td><input class="num" data-n="per_serving.${k}" value="${C.esc(n.per_serving?.[k] ?? '')}" aria-label="${name} 每份"></td>
-    <td><input class="num" data-n="per_100.${k}" value="${C.esc(n.per_100?.[k] ?? '')}" aria-label="${name} 每100"></td></tr>`;
-  const names = Object.fromEntries(C.NUTRIENTS.map(([k, nm]) => [k, nm]));
   const canEdit = ['pending', 'needs_review', 'uploading'].includes(s.status);
   return `<section class="card sub" data-sid="${s.id}">
     <div class="sub-head"><strong>${C.esc(s.name_hint || s.barcode || '未命名')}</strong>
@@ -623,32 +650,20 @@ function adminCard(s, t, urls) {
     <p class="small muted">${fmtDate(s.created_at)}${s.barcode ? ' · 條碼 ' + C.esc(s.barcode) : ''}${p ? ` · 對應 <a href="#/p/${encodeURIComponent(p.id)}">${C.esc(C.brandName(p.brand) + ' ' + p.name)}</a>` : s.barcode ? ' · 網站上沒有這個條碼' : ''}</p>
     ${s.note ? `<p class="small">備註：${C.esc(s.note)}</p>` : ''}
     ${s.admin_note ? `<p class="small muted">管理備註：${C.esc(s.admin_note)}</p>` : ''}
+    ${cf.length || t ? `<p class="small">${t ? `目前版本：${{ admin: '站長轉寫', site: '網站原有資料', edit: '幫手修正' }[t.source] || ''}` : ''}${t ? ` · 確認一致 ${cf.filter((c) => c.verdict === 'match' && c.transcription_id === t.id).length}/3` : ''}${cf.some((c) => c.verdict === 'edit') ? ` · 修正 ${cf.filter((c) => c.verdict === 'edit').length} 次` : ''}${cf.some((c) => c.verdict === 'skip') ? ` · 略過 ${cf.filter((c) => c.verdict === 'skip').length}` : ''}</p>` : ''}
+    ${cf.filter((c) => c.comment).map((c) => `<p class="small hint">${{ problem: '回報照片問題', edit: '修正說明', skip: '略過', match: '確認' }[c.verdict] || c.verdict}：${C.esc(c.comment)}</p>`).join('')}
     <div class="thumbs big">${s.photos.map((k) => { const u = urls[`${s.id}/${k}.jpg`]; return u ? `<a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="${SLOTS.find(([x]) => x === k)?.[1] || k}"></a>` : ''; }).join('')}</div>
     <div class="toolbar"><button class="btn" data-dl>下載照片</button><button class="btn" data-copy-prompt>複製提示詞</button></div>
     <details class="more"${canEdit ? ' open' : ''}><summary>轉成文字${t ? '（已有草稿）' : ''}</summary>
       <label class="small muted">貼上 AI 的回覆（JSON）</label>
       <textarea class="field mono" rows="3" data-ai placeholder="{ &quot;product_name&quot;: … }"></textarea>
       <button class="btn" data-parse>填入下面的欄位</button>
-      <label class="mt">品名<input class="field" data-f="product_name" value="${C.esc(t?.product_name || s.name_hint || '')}"></label>
-      <label class="mt">成分<textarea class="field" rows="4" data-f="ingredients_raw">${C.esc(t?.ingredients_raw || '')}</textarea></label>
-      <label class="mt">過敏原<textarea class="field" rows="2" data-f="allergens_raw">${C.esc(t?.allergens_raw || '')}</textarea></label>
-      <label class="mt">素食標示<input class="field" data-f="diet" value="${C.esc(t?.diet || '')}" placeholder="例如 全素、蛋奶素，沒有就留空"></label>
-      <fieldset class="mt"><legend>營養標示</legend>
-        <div class="row small">
-          <label><input type="radio" name="basis-${s.id}" value="solid"${n.basis !== 'liquid' ? ' checked' : ''}> 固體（公克）</label>
-          <label><input type="radio" name="basis-${s.id}" value="liquid"${n.basis === 'liquid' ? ' checked' : ''}> 液體（毫升）</label></div>
-        <div class="row small"><label>每份 <input class="num" data-n="serving_size" value="${C.esc(n.serving_size ?? '')}"></label>
-          <label>單位 <input class="num" data-n="serving_unit" value="${C.esc(n.serving_unit ?? '')}"></label>
-          <label>本包裝含 <input class="num" data-n="servings_per_pack" value="${C.esc(n.servings_per_pack ?? '')}"> 份</label></div>
-        <table class="nut"><thead><tr><th></th><th>每份</th><th>每100</th></tr></thead>
-          <tbody>${NUT_KEYS.map((k) => nutRow([k, names[k] || k])).join('')}</tbody></table>
-        <label class="mt small">其他營養素（JSON）<textarea class="field mono" rows="2" data-n-other>${C.esc(n.other ? JSON.stringify(n.other) : '')}</textarea></label>
-      </fieldset>
-      <label class="mt">產地<input class="field" data-x="origin" value="${C.esc(t?.extra?.origin || '')}"></label>
-      <label class="mt">其他標示<textarea class="field" rows="2" data-x="other_notes">${C.esc(t?.extra?.other_notes || '')}</textarea></label>
+      ${editorFields(t || { product_name: s.name_hint }, s.id)}
+      ${p ? '' : newProductFields(t, s.id)}
       <div class="toolbar"><button class="btn" data-save="draft">存草稿</button><button class="btn primary" data-save="confirm">儲存並送去確認</button></div>
     </details>
     <div class="toolbar small">
+      ${s.status === 'needs_review' && t ? '<button class="btn primary" data-status="confirming">送回確認</button>' : ''}
       ${s.status !== 'pending' ? '<button class="btn" data-status="pending">退回待處理</button>' : ''}
       ${s.status !== 'rejected' ? '<button class="btn" data-status="rejected">不採用</button>' : ''}
       <button class="btn" data-purge>刪除</button></div>
@@ -666,7 +681,7 @@ function fillForm(card, j) {
   const r = card.querySelector(`input[value="${n.basis === 'liquid' ? 'liquid' : 'solid'}"]`); if (r) r.checked = true;
   set('[data-n="serving_size"]', n.serving_size); set('[data-n="serving_unit"]', n.serving_unit); set('[data-n="servings_per_pack"]', n.servings_per_pack);
   for (const k of NUT_KEYS) { set(`[data-n="per_serving.${k}"]`, n.per_serving?.[k]); set(`[data-n="per_100.${k}"]`, n.per_100?.[k]); }
-  set('[data-n-other]', n.other && Object.keys(n.other).length ? JSON.stringify(n.other) : '');
+  set('[data-n-other]', otherToLines(n.other));
   set('[data-x="origin"]', j.origin); set('[data-x="other_notes"]', j.other_notes);
 }
 function readForm(card) {
@@ -677,8 +692,8 @@ function readForm(card) {
     const [a, b] = el.dataset.n.split('.');
     if (b) nut[a][b] = val; else nut[a] = val;
   }
-  const other = v('[data-n-other]');
-  if (other) { try { nut.other = JSON.parse(other); } catch { throw new Error('「其他營養素」不是正確的 JSON'); } }
+  const other = linesToOther(v('[data-n-other]'));
+  if (other) nut.other = other;
   const hasNut = Object.keys(nut.per_serving).length || Object.keys(nut.per_100).length;
   return {
     product_name: v('[data-f="product_name"]'),
@@ -686,6 +701,226 @@ function readForm(card) {
     allergens_raw: v('[data-f="allergens_raw"]'),
     diet: v('[data-f="diet"]'),
     nutrition: hasNut ? nut : null,
-    extra: { origin: v('[data-x="origin"]'), other_notes: v('[data-x="other_notes"]') },
+    extra: Object.fromEntries(Object.entries({ origin: v('[data-x="origin"]'), other_notes: v('[data-x="other_notes"]'),
+      category: v('[data-x="category"]'), brand: v('[data-x="brand"]') }).filter(([, x]) => x !== null)),
   };
+}
+
+// ---------- 共用：轉寫內容的編輯欄位（管理頁和確認頁的「我來修正」都用這個） ----------
+const otherToLines = (o) => (o && typeof o === 'object' ? Object.entries(o).map(([k, v]) => `${k}：${v}`).join('\n') : '');
+function linesToOther(txt) {
+  txt = String(txt || '').trim(); if (!txt) return null;
+  if (txt.startsWith('{')) { try { return JSON.parse(txt); } catch {} }
+  const o = {};
+  for (const line of txt.split('\n')) { const m = line.match(/^\s*([^:：]+)[:：]\s*(.+?)\s*$/); if (m) o[m[1].trim()] = m[2]; }
+  return Object.keys(o).length ? o : null;
+}
+function editorFields(t, key) {
+  const n = t?.nutrition || {};
+  const ex = t?.extra || {};
+  const names = Object.fromEntries(C.NUTRIENTS.map(([k, nm]) => [k, nm]));
+  const nutRow = (k) => `<tr><th scope="row">${names[k] || k}</th>
+    <td><input class="num" data-n="per_serving.${k}" inputmode="decimal" value="${C.esc(n.per_serving?.[k] ?? '')}" aria-label="${names[k] || k} 每份"></td>
+    <td><input class="num" data-n="per_100.${k}" inputmode="decimal" value="${C.esc(n.per_100?.[k] ?? '')}" aria-label="${names[k] || k} 每100"></td></tr>`;
+  return `<label class="mt">品名<input class="field" data-f="product_name" value="${C.esc(t?.product_name || '')}"></label>
+      <label class="mt">成分<textarea class="field" rows="5" data-f="ingredients_raw">${C.esc(t?.ingredients_raw || '')}</textarea></label>
+      <label class="mt">過敏原<textarea class="field" rows="2" data-f="allergens_raw">${C.esc(t?.allergens_raw || '')}</textarea></label>
+      <label class="mt">素食標示<input class="field" data-f="diet" value="${C.esc(t?.diet || '')}" placeholder="例如 全素、蛋奶素，沒有就留空"></label>
+      <fieldset class="mt"><legend>營養標示</legend>
+        <div class="row small">
+          <label><input type="radio" name="basis-${key}" value="solid"${n.basis !== 'liquid' ? ' checked' : ''}> 固體（公克）</label>
+          <label><input type="radio" name="basis-${key}" value="liquid"${n.basis === 'liquid' ? ' checked' : ''}> 液體（毫升）</label></div>
+        <div class="row small"><label>每份 <input class="num" data-n="serving_size" inputmode="decimal" value="${C.esc(n.serving_size ?? '')}"></label>
+          <label>單位 <input class="num" data-n="serving_unit" value="${C.esc(n.serving_unit ?? '')}"></label>
+          <label>本包裝含 <input class="num" data-n="servings_per_pack" inputmode="decimal" value="${C.esc(n.servings_per_pack ?? '')}"> 份</label></div>
+        <table class="nut"><thead><tr><th></th><th>每份</th><th>每100</th></tr></thead>
+          <tbody>${NUT_KEYS.map(nutRow).join('')}</tbody></table>
+        <label class="mt small">其他營養素 <span class="muted">（一行一項，例如「鈣：120 毫克」）</span><textarea class="field" rows="2" data-n-other>${C.esc(otherToLines(n.other))}</textarea></label>
+      </fieldset>
+      <label class="mt">產地<input class="field" data-x="origin" value="${C.esc(ex.origin || '')}"></label>
+      <label class="mt">其他標示<textarea class="field" rows="2" data-x="other_notes">${C.esc(ex.other_notes || '')}</textarea></label>`;
+}
+// 網站上還沒有的新商品：站長選分類和品牌（沒選的話，發布時依品名自動判斷）
+function newProductFields(t, key) {
+  const ex = t?.extra || {};
+  const opts = C.DB.categories.map((c) => `<optgroup label="${C.esc(c.name)}">${(c.children || []).map((x) =>
+    `<option value="${x.id}"${ex.category === x.id ? ' selected' : ''}>${C.esc(x.name)}</option>`).join('')}</optgroup>`).join('');
+  return `<fieldset class="mt"><legend>新商品</legend>
+      <label class="small">分類<select class="field" data-x="category"><option value="">自動判斷</option>${opts}</select></label>
+      <label class="mt small">品牌<input class="field" data-x="brand" list="brands-${key}" value="${C.esc(ex.brand || '')}" placeholder="例如 統一"></label>
+      <datalist id="brands-${key}">${[...C.DB.brands.values()].map((b) => `<option value="${C.esc(b.name)}">`).join('')}</datalist>
+    </fieldset>`;
+}
+
+// ---------- 幫忙確認 ----------
+const SECS = [['product_name', '品名'], ['ingredients_raw', '成分'], ['allergens_raw', '過敏原'], ['nutrition', '營養標示'],
+  ['diet', '素食標示'], ['origin', '產地'], ['other_notes', '其他標示']];
+const PROBLEMS = ['照片拍糊了、看不清楚', '照片和這項商品不一樣', '只拍到一部分', '其他'];
+
+function nutTable(n) {
+  if (!n) return '';
+  const names = Object.fromEntries(C.NUTRIENTS.map(([k, nm]) => [k, nm]));
+  const unit = (k) => (k === 'kcal' ? '大卡' : k === 'sodium' ? '毫克' : '公克');
+  const cell = (v, k) => (v === undefined || v === null || v === '' ? '—' : `${C.esc(v)} ${unit(k)}`);
+  const other = n.other && Object.keys(n.other).length ? `<p class="small">其他：${C.esc(otherToLines(n.other).replace(/\n/g, '、'))}</p>` : '';
+  return `<p class="small">每一份量 ${C.esc(n.serving_size ?? '—')} ${C.esc(n.serving_unit || (n.basis === 'liquid' ? '毫升' : '公克'))} · 本包裝含 ${C.esc(n.servings_per_pack ?? '—')} 份</p>
+    <table class="nut"><thead><tr><th></th><th>每份</th><th>每100${n.basis === 'liquid' ? '毫升' : '公克'}</th></tr></thead><tbody>
+    ${NUT_KEYS.map((k) => `<tr${['satFat', 'transFat', 'sugar'].includes(k) ? ' class="sub"' : ''}><th scope="row">${names[k] || k}</th><td>${cell(n.per_serving?.[k], k)}</td><td>${cell(n.per_100?.[k], k)}</td></tr>`).join('')}
+    </tbody></table>${other}`;
+}
+function secValue(t, k) {
+  if (k === 'nutrition') return t.nutrition && (Object.keys(t.nutrition.per_serving || {}).length || Object.keys(t.nutrition.per_100 || {}).length) ? nutTable(t.nutrition) : '';
+  const v = k === 'origin' || k === 'other_notes' ? t.extra?.[k] : t[k];
+  return v ? `<p class="val">${C.esc(v).replace(/\n/g, '<br>')}</p>` : '';
+}
+
+async function viewConfirm() {
+  document.title = '幫忙確認｜翻背面';
+  const ses = await session();
+  if (!ses || isAnon(ses)) {
+    C.main.innerHTML = `<div class="stack"><h1>幫忙確認</h1>
+      <p>對照照片，檢查文字有沒有打錯；打錯了可以直接修正。每一筆都要三個不同的人確認一致，才會上線。</p>
+      <p class="small muted">確認需要用 Google 登入：系統要能分辨「三個不同的人」，也要避免同一個人重複確認同一筆。只取得 email 和名稱，不公開也不寄信。排行榜只會顯示遮住中間的名字（例如「楊Ｏ明」），也可以選擇不顯示。</p>
+      <button class="btn primary block" data-google>${GOOGLE_ICON}用 Google 登入</button>
+      ${ses ? accountBar(ses) : ''}</div>`;
+    bindLogin(() => C.route());
+    return;
+  }
+  const [{ data: tasks, error }, { data: mine }] = await Promise.all([sb.rpc('confirm_tasks', { max_rows: 1 }), sb.rpc('my_review_count')]);
+  if (error) { C.main.innerHTML = `<div class="empty"><p>${C.esc(friendly(error))}</p></div>`; return; }
+  const t = tasks?.[0];
+  const head = `<h1>幫忙確認</h1>${accountBar(ses)}
+    <p class="small muted">你已經幫忙確認 ${mine || 0} 筆${t ? ` · 還有 ${t.total} 筆可以確認` : ''} · <a href="#/rank">排行榜</a></p>`;
+  if (!t) {
+    C.main.innerHTML = `<div class="stack">${head}
+      <div class="empty"><p><strong>目前沒有需要你確認的資料了，謝謝！</strong></p>
+      <p class="small muted">你上傳的、你寫過或修正過的、你已經看過的資料，都不會再給你確認。</p>
+      <a class="btn" href="#/upload">拍照上傳</a> <a class="btn" href="#/rank">看排行榜</a></div></div>`;
+    bindLogin(() => C.route());
+    return;
+  }
+  const urls = await signed(t.photos.map((k) => `${t.submission_id}/${k}.jpg`));
+  const p = t.product_id && C.DB.byId.get(t.product_id);
+  const srcNote = { site: '這是網站上現有的資料，請對照新拍的照片檢查。', edit: '這是其他幫手修正過的版本。', admin: '這是站長轉出來的文字。' }[t.source] || '';
+  C.main.innerHTML = `<div class="stack confirm">${head}
+    <div class="photo-bar">${t.photos.map((k) => urls[`${t.submission_id}/${k}.jpg`] ? `<button type="button" class="ph-btn" data-zoom="${urls[`${t.submission_id}/${k}.jpg`]}"><img src="${urls[`${t.submission_id}/${k}.jpg`]}" alt="${SLOTS.find(([x]) => x === k)?.[1] || k}"><span>${SLOTS.find(([x]) => x === k)?.[1] || k} · 點開放大</span></button>` : '').join('')}</div>
+    <p class="hint small">${srcNote}已有 ${t.confirmed}/3 人確認一致。逐區對照照片，一樣就打勾；照片上沒有的項目，文字也應該是空的。${p ? `<br>商品：<a href="#/p/${encodeURIComponent(p.id)}">${C.esc(C.brandName(p.brand) + ' ' + p.name)}</a>` : ''}</p>
+    <div id="secs">${SECS.map(([k, name]) => { const v = secValue(t, k); return `<section class="card csec">
+      <div class="sec-head"><h2>${name}</h2><label class="ok"><input type="checkbox" data-ok> ${v ? '和照片一樣' : '照片上也沒有'}</label></div>
+      ${v || '<p class="muted small">（沒有填）</p>'}</section>`; }).join('')}</div>
+    <div class="actions" id="acts">
+      <button class="btn primary block" data-match disabled>全部一致</button>
+      <button class="btn block" data-edit>我來修正</button>
+      <div class="row"><button class="btn" data-skip>略過這筆</button><button class="btn" data-problem>照片有問題</button></div>
+      <p class="small muted">略過：看不懂或沒把握時用。三個人都略過，這組照片會被移除，等人重新拍。</p>
+    </div>
+    <section class="card" id="problem" hidden><h2>照片有什麼問題？</h2>
+      <div class="checks">${PROBLEMS.map((x, i) => `<label><input type="radio" name="prob" value="${x}"${i ? '' : ' checked'}> ${x}</label>`).join('')}</div>
+      <textarea class="field mt" rows="2" maxlength="250" data-prob-note placeholder="補充說明（選「其他」時必填）"></textarea>
+      <div class="toolbar"><button class="btn primary" data-send-problem>回報給站長</button><button class="btn" data-cancel>取消</button></div></section>
+    <section class="card" id="editor" hidden><h2>修正文字</h2>
+      <p class="small muted">照照片上的字改，看不清楚的字用「□」代替。送出後，會請另外三個人確認你的版本。</p>
+      ${editorFields(t, 'rv')}
+      <label class="mt">改了哪裡 <span class="small muted">（可不填）</span><input class="field" data-edit-note maxlength="200" placeholder="例如：鈉的數字打錯了"></label>
+      <div class="toolbar"><button class="btn primary" data-send-edit>送出修正</button><button class="btn" data-cancel>取消</button></div></section>
+  </div>`;
+  bindLogin(() => C.route());
+
+  const matchBtn = C.$('[data-match]');
+  const refresh = () => {
+    const boxes = [...C.main.querySelectorAll('[data-ok]')];
+    const left = boxes.filter((b) => !b.checked).length;
+    matchBtn.disabled = left > 0;
+    matchBtn.textContent = left ? `全部一致（還有 ${left} 區沒勾）` : '全部一致';
+  };
+  refresh();
+  const show = (id) => { for (const x of ['secs', 'acts', 'problem', 'editor']) C.$('#' + x).hidden = !(id === x || (id === 'main' && (x === 'secs' || x === 'acts'))); };
+  const done = (msg) => { C.toast(msg); setTimeout(() => C.route(), 300); };
+  const run = async (btn, fn) => {
+    btn.disabled = true;
+    try { await fn(); } catch (err) { C.toast(friendly(err)); btn.disabled = false; }
+  };
+
+  on('change', (e) => { if (e.target.matches('[data-ok]')) refresh(); });
+  on('click', async (e) => {
+    const z = e.target.closest('[data-zoom]');
+    if (z) { openLightbox(z.dataset.zoom); return; }
+    const b = e.target.closest('button'); if (!b) return;
+    if ('match' in b.dataset) return run(b, async () => {
+      const { data: r, error: er } = await sb.rpc('review_act', { tid: t.transcription_id, act: 'match' });
+      if (er) throw er;
+      done(r === 'approved' ? '你是第三位確認的人，這筆資料會在今晚上線！' : '謝謝！已記下你的確認。');
+    });
+    if ('skip' in b.dataset) return run(b, async () => {
+      const { data: r, error: er } = await sb.rpc('review_act', { tid: t.transcription_id, act: 'skip' });
+      if (er) throw er;
+      done(r === 'unclear' ? '已經有三個人略過，這組照片會移除，等人重新拍。' : '已略過，換下一筆。');
+    });
+    if ('problem' in b.dataset) { show('problem'); C.$('#problem').scrollIntoView({ behavior: 'smooth' }); return; }
+    if ('edit' in b.dataset) { show('editor'); C.$('#editor').scrollIntoView({ behavior: 'smooth' }); return; }
+    if ('cancel' in b.dataset) { show('main'); return; }
+    if ('sendProblem' in b.dataset) {
+      const reason = C.main.querySelector('[name="prob"]:checked')?.value || '';
+      const extra = C.$('[data-prob-note]').value.trim();
+      if (reason === '其他' && !extra) { C.toast('請簡單說明照片的問題'); return; }
+      return run(b, async () => {
+        const { error: er } = await sb.rpc('review_act', { tid: t.transcription_id, act: 'problem', note: [reason, extra].filter(Boolean).join('：') });
+        if (er) throw er;
+        done('已回報給站長，謝謝！');
+      });
+    }
+    if ('sendEdit' in b.dataset) return run(b, async () => {
+      const f = readForm(C.$('#editor'));
+      const data = { product_name: f.product_name, ingredients_raw: f.ingredients_raw, allergens_raw: f.allergens_raw, diet: f.diet,
+        nutrition: f.nutrition, origin: f.extra.origin || null, other_notes: f.extra.other_notes || null };
+      const { error: er } = await sb.rpc('review_edit', { tid: t.transcription_id, data, note: C.$('[data-edit-note]').value.trim() || null });
+      if (er) throw er;
+      done('已送出修正！接下來會請另外三個人確認你的版本。');
+    });
+  });
+}
+function openLightbox(src) {
+  const box = document.createElement('div');
+  box.className = 'lightbox'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', '照片');
+  box.innerHTML = `<div class="lb-bar"><button type="button" class="btn" data-lb-zoom>放大</button><button type="button" class="btn" data-lb-close>關閉</button></div>
+    <div class="lb-img"><img src="${src}" alt="照片放大"></div>`;
+  const close = () => { box.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  box.addEventListener('click', (e) => {
+    if (e.target.closest('[data-lb-close]')) close();
+    const zb = e.target.closest('[data-lb-zoom]');
+    if (zb) { const big = box.classList.toggle('big'); zb.textContent = big ? '縮小' : '放大'; }
+  });
+  document.addEventListener('keydown', onKey);
+  C.main.appendChild(box);
+  box.querySelector('[data-lb-close]').focus();
+}
+
+// ---------- 排行榜 ----------
+async function viewRank(params) {
+  document.title = '確認排行榜｜翻背面';
+  const period = params.get('p') === 'all' ? 'all' : 'month';
+  const ses = await session();
+  const { data, error } = await sb.rpc('leaderboard', { period });
+  if (error) { C.main.innerHTML = `<div class="empty"><p>${C.esc(friendly(error))}</p></div>`; return; }
+  const rows = data || [];
+  const top = rows.slice(0, 20);
+  const me = rows.find((r) => r.is_me);
+  const google = ses && !isAnon(ses);
+  const hidden = ses?.user?.user_metadata?.hide_rank === true;
+  const li = (r) => `<li${r.is_me ? ' class="me"' : ''}><span class="rk">${r.rank}</span><span class="nm">${C.esc(r.name)}${r.is_me ? ' <span class="badge st-confirming">你</span>' : ''}</span><span class="pt">${r.points} 分</span></li>`;
+  C.main.innerHTML = `<div class="stack rank"><h1>確認排行榜</h1>
+    <nav class="chips" aria-label="期間"><a class="chip" href="#/rank"${period === 'month' ? ' aria-current="true"' : ''}>本月</a><a class="chip" href="#/rank?p=all"${period === 'all' ? ' aria-current="true"' : ''}>累計</a></nav>
+    <p class="small muted">確認一致或修正，每一筆得 1 分；你修正的版本最後通過，再加 1 分。名字只顯示一部分。</p>
+    ${top.length ? `<ol class="board">${top.map(li).join('')}</ol>${me && !top.includes(me) ? `<ol class="board">${li(me)}</ol>` : ''}`
+      : `<div class="empty"><p>${period === 'month' ? '這個月還沒有人確認，' : '還沒有人確認，'}成為第一個吧！</p></div>`}
+    <a class="btn primary block" href="#/confirm">去幫忙確認</a>
+    ${google ? `<label class="small"><input type="checkbox" data-show-name ${hidden ? '' : 'checked'}> 在排行榜顯示我的名字（只顯示一部分，例如「楊Ｏ明」）；不勾的話顯示「匿名幫手」</label>` : ''}
+  </div>`;
+  on('change', async (e) => {
+    if (!e.target.matches('[data-show-name]')) return;
+    const { error: er } = await sb.auth.updateUser({ data: { hide_rank: !e.target.checked } });
+    if (er) { C.toast(friendly(er)); return; }
+    C.toast('已更新'); C.route();
+  });
 }

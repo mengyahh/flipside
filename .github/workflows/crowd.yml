@@ -1,0 +1,60 @@
+# 每晚把三人確認通過的網友資料發布到網站
+# 需要在 repo 的 Settings → Secrets and variables → Actions → Secrets 設定 SUPABASE_SERVICE_KEY（Supabase 的 service_role／secret 金鑰）。
+# 這把金鑰權限很大，只放在 GitHub Secrets，不要寫進任何檔案或貼到其他地方。
+name: Publish crowd data
+
+on:
+  schedule:
+    - cron: '0 19 * * *'   # 每天台灣時間凌晨 3:00
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: crowd-publish
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_URL: https://mfzgfvifrgayverpwzno.supabase.co
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+    steps:
+      - name: Check secret
+        id: check
+        run: |
+          if [ -z "$SUPABASE_SERVICE_KEY" ]; then echo "尚未設定 SUPABASE_SERVICE_KEY，略過"; echo "ok=false" >> "$GITHUB_OUTPUT"; else echo "ok=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.ok == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.ok == 'true'
+        with:
+          node-version: 20
+      - name: Fetch approved data and update site files
+        if: steps.check.outputs.ok == 'true'
+        run: node scripts/07-crowd.mjs apply
+      - name: Commit and push
+        id: commit
+        if: steps.check.outputs.ok == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/crowd.json site/data/products.json site/data/brands.json
+          if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            git commit -m "Publish confirmed crowd data"
+            git push
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      # 用 GITHUB_TOKEN 推送不會自動觸發部署，所以手動觸發一次
+      - name: Deploy site
+        if: steps.commit.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main
+      - name: Mark as published and clean up old photos
+        if: steps.check.outputs.ok == 'true'
+        run: node scripts/07-crowd.mjs mark

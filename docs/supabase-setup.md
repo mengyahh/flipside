@@ -5,7 +5,8 @@
 - 專案：flipside（Organization: flipside，Tokyo，Free），Project URL：https://mfzgfvifrgayverpwzno.supabase.co
 - 已完成：建立專案、執行 schema.sql、開啟匿名登入、Site URL 與 Redirect URLs、GitHub 變數、每日 keep-alive
 - 已完成：Google 登入（第三步）。Google Cloud 專案 flipside-518108，OAuth 用戶端 flipside-supabase，已發布為正式版，只要求 email、profile、openid
-- 尚未完成：把自己設成管理者（第四步，要等網站有登入按鈕、你第一次登入之後）
+- 已完成：把自己設成管理者（第四步）；匿名上傳上限改成每天 5 筆
+- 第二階段（參與共編）：要執行 `supabase/phase2.sql`（第二步第 4 點），並在 GitHub Secrets 加入 `SUPABASE_SERVICE_KEY`（第七步）
 - 舊專案「mengyahh's Project」（Ireland）沒有使用
 
 用途：存放使用者上傳的包裝照片、轉好的文字，以及三人確認的紀錄。網站本身仍放在 GitHub Pages。全程使用免費方案，不用綁信用卡。
@@ -26,6 +27,7 @@
 1. 左側選 **SQL Editor** → New query。
 2. 把 `supabase/schema.sql` 的內容整份貼上，按 **Run**。
 3. 完成後，在 **Table Editor** 應該看得到 `submissions`、`transcriptions`、`confirmations`、`roadmap_votes`、`admins`，在 **Storage** 看得到 `label-photos`（私人）。
+4. 再開一個 New query，把 `supabase/phase2.sql` 整份貼上，按 **Run**（確認、修正、略過、排行榜、發布需要的欄位和函式）。
 
 ## 三、開啟登入方式
 
@@ -84,4 +86,13 @@ GitHub repo → **Settings → Secrets and variables → Actions → Variables**
 - `SUPABASE_URL`：Project URL
 - `SUPABASE_ANON_KEY`：Publishable key
 
-之後要做「核准的資料每天自動更新到網站」，還需要在 **Secrets** 分頁（不是 Variables）加入 service_role key。這一步由你自己操作，不要經過對話。
+## 七、每晚自動發布（GitHub Secret）
+
+`.github/workflows/crowd.yml` 每天台灣時間凌晨 3:00，把三人確認通過的資料寫進 `data/crowd.json`、更新網站，並清理過期照片。它需要 service_role 金鑰，這一步由你自己操作，不要經過對話：
+
+1. Supabase → **Project Settings → API Keys**，找到 **service_role**（或新版的 **Secret key**），按 Reveal／複製。
+2. GitHub repo → **Settings → Secrets and variables → Actions → Secrets** 分頁（不是 Variables）→ **New repository secret**。
+3. Name 填 `SUPABASE_SERVICE_KEY`，Secret 貼上剛剛複製的金鑰 → Add secret。
+4. 想馬上試：GitHub repo → **Actions → Publish crowd data → Run workflow**。
+
+沒設定這把金鑰時，這個排程會直接略過，不會出錯。

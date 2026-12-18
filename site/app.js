@@ -292,7 +292,7 @@ function viewHome() {
       ${Object.entries(STORES).map(([k, n]) => `<a class="chip" href="#/browse?store=${k}"${here === k ? ' aria-current="true"' : ''}>${n}</a>`).join('')}
     </div></section>
     ${recent.length ? `<section><h2>最近看過</h2>${listHTML(recent)}</section>` : ''}
-    <footer class="site">收錄 ${DB.products.length} 項商品 · 資料更新 ${esc(DB.meta.updatedAt || '')}<br><a href="#/contribute">幫忙補資料</a> · <a href="#/about">關於與隱私</a> · <a href="#/feedback">意見回饋</a></footer>
+    <footer class="site">收錄 ${DB.products.length} 項商品 · 資料更新 ${esc(DB.meta.updatedAt || '')}<br><a href="#/contribute">參與共編</a> · <a href="#/about">關於與隱私</a> · <a href="#/feedback">意見回饋</a></footer>
   </div>`;
   bindSearch();
 }
@@ -441,7 +441,11 @@ function viewProduct(id, params = new URLSearchParams()) {
   const variants = sizes.map((z) => z.label);
   const mm = mismatches(p);
   const alert = mm.length ? `<div class="alert${mm.some((m) => !m.soft) ? '' : ' soft'}" role="note"><strong>${mm.some((m) => !m.soft) ? '⚠ 和你的偏好不符' : '請留意'}</strong><ul>${mm.map((m) => `<li>${esc(m.text)}</li>`).join('')}</ul><a class="small" href="#/settings">調整偏好設定</a></div>` : '';
-  const reviewNote = p.review?.status !== 'verified' ? `<p class="notice">這筆資料尚未人工核對，請以實際包裝標示為準。</p>` : '';
+  const reviewNote = p.crowd
+    ? `<p class="verified small">✓ 這筆資料已由 ${p.crowd.by || 3} 位使用者對照包裝照片確認（${esc(p.crowd.date || '')}）。</p>`
+    : `<div class="notice"><p><span class="badge st-needs_review">尚未確認</span> 這筆資料是從網路商店等來源整理的，還沒有人對照實際包裝確認過，請以包裝標示為準。</p>
+      ${prefs.helpHints === false ? '' : `<p class="small">手上有這項商品嗎？<a href="#/upload?p=${encodeURIComponent(p.id)}">拍背面的成分表和營養標示</a>，就能請大家一起對照確認。</p>`}</div>`;
+  const unv = p.crowd ? '' : ' <span class="badge st-needs_review">尚未確認</span>';
   main.innerHTML = `<article class="stack">
     <div class="toolbar" style="margin:0;justify-content:space-between">
       <button class="icon-btn" data-back aria-label="返回">${icon.back.replace('<svg', '<svg width="24" height="24" style="fill:none;stroke:currentColor;stroke-width:2"')}</button>
@@ -455,10 +459,10 @@ function viewProduct(id, params = new URLSearchParams()) {
     </header>
     ${alert}
     ${reviewNote}
-    ${showSection('ingredients') ? `<section class="card"><h2>成分</h2>
+    ${showSection('ingredients') ? `<section class="card"><h2>成分${unv}</h2>
       ${p.ingredients?.items?.length ? `<p class="ing">${ingredientHTML(p.ingredients.items)}</p><p class="small muted">標色的是食品添加物，點一下可以看說明。</p>` : p.ingredients?.raw ? `<p class="ing">${esc(p.ingredients.raw)}</p>` : '<p class="muted">尚無成分資料。</p>'}
     </section>` : ''}
-    ${showSection('nutrition') ? `<section class="card" id="nut">${nutritionHTML(p, size, sizes)}</section>` : ''}
+    ${showSection('nutrition') ? `<section class="card" id="nut">${nutritionHTML(p, size, sizes).replace('<h2>營養標示</h2>', `<h2>營養標示${unv}</h2>`)}</section>` : ''}
     ${showSection('allergens') ? `<section class="card"><h2>過敏原</h2>
       ${allergen.contains?.length ? `<p>含有：${allergen.contains.map((a) => ALLERGENS[a] || a).join('、')}</p>` : ''}
       ${allergen.sharedLine?.length ? `<p class="muted">同產線：${allergen.sharedLine.map((a) => ALLERGENS[a] || a).join('、')}</p>` : ''}
@@ -476,13 +480,13 @@ function viewProduct(id, params = new URLSearchParams()) {
     </section>
     ${helpHint(p)}
     <a class="btn block" target="_blank" rel="noopener" href="${esc(reportURL(p))}">回報資料有誤</a>
-    <p class="small muted center">包裝和這裡寫的不一樣？<a href="#/upload?p=${encodeURIComponent(p.id)}">拍照上傳更新</a></p>
+    <p class="small muted center">包裝和這裡寫的不一樣？<a href="#/upload?p=${encodeURIComponent(p.id)}">拍照上傳更新</a> · <a href="#/confirm">幫忙確認別人上傳的資料</a></p>
   </article>`;
   main.onclick = (e) => {
     const sz = e.target.closest('[data-size]');
     if (sz) {
       size = sizes.find((z) => z.label === sz.dataset.size) || size;
-      $('#nut').innerHTML = nutritionHTML(p, size, sizes);
+      $('#nut').innerHTML = nutritionHTML(p, size, sizes).replace('<h2>營養標示</h2>', `<h2>營養標示${unv}</h2>`);
       $(`#nut [data-size="${CSS.escape(size.label)}"]`)?.focus();
       history.replaceState(null, '', `#/p/${encodeURIComponent(p.id)}?s=${encodeURIComponent(size.label)}`);
       return;
@@ -501,7 +505,7 @@ function viewProduct(id, params = new URLSearchParams()) {
 
 // 資料有缺時，在商品頁底部淡淡提示可以幫忙（設定頁可關閉）
 function helpHint(p) {
-  if (prefs.helpHints === false) return '';
+  if (prefs.helpHints === false || !p.crowd) return ''; // 尚未確認的商品，上方已經有邀請
   const miss = [];
   if (!p.ingredients?.raw && !p.ingredients?.items?.length) miss.push('成分');
   if (!p.nutrition || !Object.keys(p.nutrition.per100 || p.nutrition.perServing || {}).length) miss.push('營養標示');
@@ -598,8 +602,8 @@ function viewSettings() {
     <section class="card"><fieldset><legend>商品頁顯示的區塊</legend>${check('sec', SECTIONS, prefs.sections)}</fieldset>
       <fieldset><legend>營養表的欄位</legend>${check('col', NUTCOLS, prefs.nutCols)}</fieldset></section>
     <section class="card">${chipGroup('size', SIZE_NAMES, document.documentElement.dataset.size || 'm', '字的大小')}</section>
-    <section class="card"><div class="checks"><label><input type="checkbox" data-fab ${prefs.fab !== false ? 'checked' : ''}> 顯示右下角的「幫忙補資料」按鈕</label><label><input type="checkbox" data-help ${prefs.helpHints !== false ? 'checked' : ''}> 資料有缺時，在商品頁提示可以幫忙補</label></div></section>
-    <p class="small"><a href="#/contribute">幫忙補資料</a> · <a href="#/about">關於與隱私</a> · <a href="#/feedback">意見回饋</a></p>
+    <section class="card"><div class="checks"><label><input type="checkbox" data-fab ${prefs.fab !== false ? 'checked' : ''}> 顯示右下角的「參與共編」按鈕</label><label><input type="checkbox" data-help ${prefs.helpHints !== false ? 'checked' : ''}> 在商品頁提示可以幫忙補資料或確認資料</label></div></section>
+    <p class="small"><a href="#/contribute">參與共編</a> · <a href="#/about">關於與隱私</a> · <a href="#/feedback">意見回饋</a></p>
     <div class="toolbar"><button class="btn" data-rerun>重新做快速設定</button><button class="btn" data-reset>全部恢復預設</button></div>
   </div>`;
   const saved = () => { savePrefs(); toast('已儲存'); };
@@ -741,14 +745,14 @@ function viewAbout() {
         ${row('商品圖片', '圖片直接從萬家福線上購物、喜年來官網、Open Food Facts 載入，這些網站會看到你的 IP。', '顯示商品照片，方便辨認')}
         ${row('條碼掃描', '部分手機需要從 jsDelivr 下載條碼辨識程式。相機畫面只在你的手機上辨識，不會上傳。', '掃條碼找商品')}
         ${row('回報與回饋表單', '使用 Google 表單，不要求登入，不收集 email。你填的內容只有站長看得到。', '修正資料、收集建議')}
-        ${row('上傳與登入', '只有使用「幫忙補資料」時才會連到 Supabase（資料庫，主機在東京），並從 jsDelivr 下載它的程式。詳見下方「上傳照片與登入」。', '收照片、記錄處理進度')}
+        ${row('上傳與登入', '只有使用「參與共編」或看排行榜時才會連到 Supabase（資料庫，主機在東京），並從 jsDelivr 下載它的程式。詳見下方「上傳照片與登入」。', '收照片、記錄處理進度')}
         ${row('存在你手機裡的', '收藏、最近看過、篩選條件、偏好設定、所在通路；有使用上傳的話，還有登入狀態。只存在這支手機的瀏覽器裡；清除瀏覽資料就會消失。', '記住你的設定')}
         </tbody></table></div>
       <p class="small muted">我們不放廣告追蹤、不使用第三方 cookie、不要求電話或地址，也不會把任何資料賣給別人。</p>
     </section>
 
     <section class="card" id="upload"><h2>上傳照片與登入</h2>
-      <p>大家可以<a href="#/contribute">拍商品背面上傳</a>，一起把資料補齊。上傳的照片由站長轉成文字，再請另外三位使用者對照確認，三人都確認無誤才會上線。</p>
+      <p>大家可以<a href="#/contribute">參與共編</a>：拍商品背面上傳，或幫忙對照照片確認文字。新商品的照片由站長轉成文字；網站上已有的商品，直接拿現有的文字對照新照片。每一筆都要另外三位使用者確認一致才會上線；確認的人發現打錯，可以直接修正，修正後的版本要再由另外三個人確認。</p>
       <h3>為什麼上傳要登入</h3>
       <ul>
         <li>避免有人大量上傳不相關或不當的照片。</li>
@@ -759,6 +763,8 @@ function viewAbout() {
       <ul>
         <li>使用 Google 登入，只取得 email 和名稱，存在 Supabase（資料庫服務，主機在東京）。登入時 Google 的畫面會顯示「supabase.co」，那就是我們的資料庫。</li>
         <li>email 只用於登入和防止濫用，不會公開，也不會寄信給你。其他使用者只看得到照片和文字，看不到是誰上傳或確認的。</li>
+        <li>確認排行榜會公開顯示 Google 帳號名稱的一部分（中間遮住，例如「楊Ｏ明」）和分數。不想顯示的話，可以在排行榜頁取消勾選，改顯示「匿名幫手」。</li>
+        <li>照片保存期限：資料上線 180 天後刪除照片（文字保留）；沒有採用的照片 30 天後刪除；三位幫手都看不清楚的照片，在下一次更新時刪除。</li>
         <li>照片上傳前會先在你的手機上壓縮，同時去掉照片裡的拍攝地點和手機型號等資訊。請避免拍到人臉、手或發票。</li>
         <li>上傳的照片和轉出的文字會以 <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.zh-hant" target="_blank" rel="noopener">CC BY-SA 4.0</a> 授權公開，讓這些資料可以一直被大家使用。</li>
       </ul>
@@ -784,7 +790,7 @@ function viewAbout() {
 const ROADMAP = [
   ['nutrition-gaps', '補齊熱量、糖、鈉的資料', '目前還有一百多項商品缺營養標示'],
   ['veg-allergen', '素食與過敏原資料更完整', '讓吃素和有過敏的人提醒更準確'],
-  ['upload', '拍背面上傳，一起補資料', '已開放上傳；請大家幫忙確認文字的功能開發中'],
+  ['upload', '拍背面上傳，一起補資料', '已開放：拍照上傳、幫忙確認文字、確認排行榜'],
   ['more-products', '收錄更多商品和品牌', '例如超商自有品牌、進口零食'],
   ['sort', '依熱量、糖、蛋白質排序', '在同一類裡找比較低糖或高蛋白的'],
   ['compare', '兩項商品並排比較', '貨架前比較兩個選擇'],
@@ -805,16 +811,15 @@ function viewFeedback() {
 
 // ---------- 共創（上傳、管理）：用到才載入 ----------
 let contribMod = null;
-const contrib = () => import('./contribute.js?v=3').then((m) => (contribMod = m));
-const ctx = () => ({ main, $, esc, toast, icon, DB, CFG, brandName, NUTRIENTS, route, startScanner, stopScanner: () => scanStop?.() });
+const contrib = () => import('./contribute.js?v=4').then((m) => (contribMod = m));
+const ctx = () => ({ main, $, esc, toast, icon, DB, CFG, brandName, NUTRIENTS, DIETS, route, startScanner, stopScanner: () => scanStop?.() });
 
-// 懸浮的「幫忙補資料」按鈕：只在查詢類頁面出現；商品頁直接帶入該商品
+// 懸浮的「參與共編」按鈕：只在查詢類頁面出現
 function updateFab(seg) {
   const fab = document.getElementById('fab'); if (!fab) return;
   const show = prefs.fab !== false && ['', 'browse', 'search', 'p', 'fav'].includes(seg[0] || '');
   fab.hidden = !show;
   document.body.classList.toggle('has-fab', show);
-  fab.href = seg[0] === 'p' && seg[1] ? `#/upload?p=${seg[1]}` : '#/contribute';
 }
 
 // ---------- 路由 ----------
@@ -837,7 +842,7 @@ function route() {
   else if (seg[0] === 'p') viewProduct(decodeURIComponent(seg[1] || ''), params);
   else if (seg[0] === 'fav') viewFav();
   else if (seg[0] === 'scan') viewScan(params);
-  else if (['contribute', 'upload', 'mine', 'admin'].includes(seg[0])) contrib().then((m) => m.view(seg[0], params, ctx())).catch((e) => {
+  else if (['contribute', 'upload', 'mine', 'admin', 'confirm', 'rank'].includes(seg[0])) contrib().then((m) => m.view(seg[0], params, ctx())).catch((e) => {
     console.error(e); main.innerHTML = '<div class="empty"><p>無法載入上傳功能，請檢查網路後重新整理。</p></div>';
   });
   else if (seg[0] === 'about') viewAbout();
