@@ -255,3 +255,15 @@ ul.tight { padding-left: 1.2em; margin: 4px 0 8px; }
 .admin label.mt { font-weight: 600; }
 .admin label.mt .field { font-weight: 400; }
 pre.code { white-space: pre-wrap; word-break: break-all; background: var(--surface-2); padding: 8px 10px; border-radius: 8px; font-size: .85em; user-select: all; }
+
+/* 懸浮的「幫忙補資料」按鈕 */
+.fab {
+  position: fixed; right: 14px; bottom: calc(var(--tabbar-h) + 14px + env(safe-area-inset-bottom)); z-index: 15;
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px 0 12px;
+  background: var(--surface); color: var(--accent-text); border: 1.5px solid var(--accent); border-radius: 999px;
+  font-size: .9rem; font-weight: 600; text-decoration: none; box-shadow: 0 3px 12px rgb(0 0 0 / .18);
+}
+.fab svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.fab[hidden] { display: none; }
+body.has-fab main { padding-bottom: 72px; }
+@media print { .fab { display: none; } }

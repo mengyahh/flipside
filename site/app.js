@@ -598,7 +598,7 @@ function viewSettings() {
     <section class="card"><fieldset><legend>商品頁顯示的區塊</legend>${check('sec', SECTIONS, prefs.sections)}</fieldset>
       <fieldset><legend>營養表的欄位</legend>${check('col', NUTCOLS, prefs.nutCols)}</fieldset></section>
     <section class="card">${chipGroup('size', SIZE_NAMES, document.documentElement.dataset.size || 'm', '字的大小')}</section>
-    <section class="card"><div class="checks"><label><input type="checkbox" data-help ${prefs.helpHints !== false ? 'checked' : ''}> 資料有缺時，在商品頁提示可以幫忙補</label></div></section>
+    <section class="card"><div class="checks"><label><input type="checkbox" data-fab ${prefs.fab !== false ? 'checked' : ''}> 顯示右下角的「幫忙補資料」按鈕</label><label><input type="checkbox" data-help ${prefs.helpHints !== false ? 'checked' : ''}> 資料有缺時，在商品頁提示可以幫忙補</label></div></section>
     <p class="small"><a href="#/contribute">幫忙補資料</a> · <a href="#/about">關於與隱私</a> · <a href="#/feedback">意見回饋</a></p>
     <div class="toolbar"><button class="btn" data-rerun>重新做快速設定</button><button class="btn" data-reset>全部恢復預設</button></div>
   </div>`;
@@ -621,6 +621,7 @@ function viewSettings() {
     else if (t.dataset.sec) prefs.sections[t.dataset.sec] = t.checked;
     else if (t.dataset.col) prefs.nutCols[t.dataset.col] = t.checked;
     else if ('help' in t.dataset) prefs.helpHints = t.checked;
+    else if ('fab' in t.dataset) prefs.fab = t.checked;
     else return;
     saved();
   };
@@ -804,6 +805,15 @@ let contribMod = null;
 const contrib = () => import('./contribute.js?v=1').then((m) => (contribMod = m));
 const ctx = () => ({ main, $, esc, toast, icon, DB, CFG, brandName, NUTRIENTS, route });
 
+// 懸浮的「幫忙補資料」按鈕：只在查詢類頁面出現；商品頁直接帶入該商品
+function updateFab(seg) {
+  const fab = document.getElementById('fab'); if (!fab) return;
+  const show = prefs.fab !== false && ['', 'browse', 'search', 'p', 'fav'].includes(seg[0] || '');
+  fab.hidden = !show;
+  document.body.classList.toggle('has-fab', show);
+  fab.href = seg[0] === 'p' && seg[1] ? `#/upload?p=${seg[1]}` : '#/contribute';
+}
+
 // ---------- 路由 ----------
 function route() {
   scanStop?.();
@@ -817,6 +827,7 @@ function route() {
   document.querySelectorAll('.tabbar a').forEach((a) => {
     if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
+  updateFab(seg);
   if (!seg.length) viewHome();
   else if (seg[0] === 'browse') viewBrowse(params);
   else if (seg[0] === 'search') viewBrowse(params, 'search');
