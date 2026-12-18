@@ -77,7 +77,7 @@ function loginCard(intro) {
     <button class="btn primary block" data-google>${GOOGLE_ICON}用 Google 登入</button>
     <p class="small muted">每天最多上傳 20 筆。只取得 email 和名稱，不會公開，也不會寄信給你。登入畫面會顯示「supabase.co」，那是我們的資料庫。</p>
     <button class="btn block" data-anon>不登入，直接上傳</button>
-    <p class="small muted">每天最多 3 筆，由站長人工處理，速度比較慢。換手機或清除瀏覽資料後，就看不到自己的上傳紀錄。</p>
+    <p class="small muted">每天最多 5 筆，由站長人工處理，速度比較慢。換手機或清除瀏覽資料後，就看不到自己的上傳紀錄。</p>
     <p class="small"><a href="#/about" data-about-upload>詳細說明：收集哪些資料</a></p>
   </section>`;
 }
@@ -112,7 +112,7 @@ function bindLogin(after) {
 }
 function accountBar(ses) {
   if (!ses) return '';
-  if (isAnon(ses)) return `<p class="small muted account">免登入模式（每天 3 筆）· <a href="#" data-switch-google>改用 Google 登入</a> · <a href="#" data-logout>登出</a></p>`;
+  if (isAnon(ses)) return `<p class="small muted account">免登入模式（每天 5 筆）· <a href="#" data-switch-google>改用 Google 登入</a> · <a href="#" data-logout>登出</a></p>`;
   return `<p class="small muted account">已登入：${C.esc(ses.user.email || 'Google 帳號')} · <a href="#" data-logout>登出</a></p>`;
 }
 
@@ -166,7 +166,7 @@ async function compress(file) {
 
 // ---------- 上傳 ----------
 const STORES = ['全聯', '7-11', '全家', '家樂福', '美廉社', '其他'];
-const MAX_ITEMS = { anon: 3, user: 10 };
+const MAX_ITEMS = { anon: 5, user: 10 };
 
 function itemHTML(n, { code = '', name = '', stores = [], other = '' } = {}) {
   return `<section class="card up-item" data-item="${n}">
@@ -234,7 +234,7 @@ async function viewUpload(params) {
     });
     const full = els.length >= max;
     C.$('[data-add]').hidden = full;
-    C.$('#addNote').textContent = full ? `一次最多 ${max} 項${isAnon(ses) ? '（不登入每天最多 3 筆）' : ''}。` : '';
+    C.$('#addNote').textContent = full ? `一次最多 ${max} 項${isAnon(ses) ? '（不登入每天最多 5 筆）' : ''}。` : '';
     C.$('[data-submit]').textContent = els.length > 1 ? `送出 ${els.length} 項` : '送出';
   };
   const addItem = (init = {}) => {

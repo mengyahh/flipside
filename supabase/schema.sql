@@ -46,7 +46,7 @@ alter table public.submissions enable row level security;
 create index if not exists submissions_status_idx on public.submissions (status, created_at);
 create index if not exists submissions_user_idx on public.submissions (user_id, created_at);
 
--- 次數限制：匿名每天 3 筆，Google 登入每天 20 筆
+-- 次數限制：匿名每天 5 筆，Google 登入每天 20 筆
 create or replace function public.limit_submissions() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare n int;
@@ -54,7 +54,7 @@ begin
   if public.is_admin() then return new; end if;
   select count(*) into n from public.submissions
     where user_id = auth.uid() and created_at > now() - interval '1 day';
-  if n >= (case when public.is_anonymous_user() then 3 else 20 end) then
+  if n >= (case when public.is_anonymous_user() then 5 else 20 end) then
     raise exception '今天上傳的次數已達上限，明天再來，謝謝你';
   end if;
   new.user_id := auth.uid();

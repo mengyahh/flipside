@@ -763,7 +763,7 @@ function viewAbout() {
         <li>上傳的照片和轉出的文字會以 <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.zh-hant" target="_blank" rel="noopener">CC BY-SA 4.0</a> 授權公開，讓這些資料可以一直被大家使用。</li>
       </ul>
       <h3>不想登入也可以</h3>
-      <p>可以不登入直接上傳。系統會在你的手機產生一組隨機代號，不需要 email。為了防止濫用，每天最多上傳 3 次，而且一律由站長人工處理，速度會比較慢。</p>
+      <p>可以不登入直接上傳。系統會在你的手機產生一組隨機代號，不需要 email。為了防止濫用，每天最多上傳 5 次，而且一律由站長人工處理，速度會比較慢。</p>
       <p class="small muted">還沒處理的上傳，可以在「我的上傳」自己刪除。想刪除其他資料或帳號，請透過<a target="_blank" rel="noopener" href="${esc(reportURL(null, { type: '其他建議' }))}">回報表單</a>告訴我們。</p>
     </section>
 
@@ -805,7 +805,7 @@ function viewFeedback() {
 
 // ---------- 共創（上傳、管理）：用到才載入 ----------
 let contribMod = null;
-const contrib = () => import('./contribute.js?v=2').then((m) => (contribMod = m));
+const contrib = () => import('./contribute.js?v=3').then((m) => (contribMod = m));
 const ctx = () => ({ main, $, esc, toast, icon, DB, CFG, brandName, NUTRIENTS, route, startScanner, stopScanner: () => scanStop?.() });
 
 // 懸浮的「幫忙補資料」按鈕：只在查詢類頁面出現；商品頁直接帶入該商品
