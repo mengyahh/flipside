@@ -4,7 +4,8 @@
 
 - 專案：flipside（Organization: flipside，Tokyo，Free），Project URL：https://mfzgfvifrgayverpwzno.supabase.co
 - 已完成：建立專案、執行 schema.sql、開啟匿名登入、Site URL 與 Redirect URLs、GitHub 變數、每日 keep-alive
-- 尚未完成：Google 登入（第三步）、把自己設成管理者（第四步）
+- 已完成：Google 登入（第三步）。Google Cloud 專案 flipside-518108，OAuth 用戶端 flipside-supabase，已發布為正式版，只要求 email、profile、openid
+- 尚未完成：把自己設成管理者（第四步，要等網站有登入按鈕、你第一次登入之後）
 - 舊專案「mengyahh's Project」（Ireland）沒有使用
 
 用途：存放使用者上傳的包裝照片、轉好的文字，以及三人確認的紀錄。網站本身仍放在 GitHub Pages。全程使用免費方案，不用綁信用卡。
