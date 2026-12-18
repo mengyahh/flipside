@@ -197,3 +197,21 @@ table.nut tr.focus th:first-child { padding-left: 6px; border-radius: 6px 0 0 6p
 .settings fieldset { border: 0; padding: 0; margin: 0 0 12px; }
 .settings legend { font-weight: 600; margin-bottom: 8px; padding: 0; }
 .settings .card > :last-child { margin-bottom: 0; }
+
+/* 關於與隱私 */
+.about h3 { font-size: 1em; margin: 14px 0 4px; }
+.about ul { padding-left: 1.2em; margin: 4px 0; }
+.about section[id] { scroll-margin-top: 72px; }
+.table-wrap { overflow-x: auto; }
+table.plain { width: 100%; border-collapse: collapse; font-size: .9em; }
+table.plain th, table.plain td { text-align: left; vertical-align: top; padding: 8px 6px; border-bottom: 1px solid var(--border); }
+table.plain thead th { color: var(--text-2); font-weight: 600; }
+table.plain tbody th { font-weight: 600; white-space: nowrap; }
+ol.roadmap { padding-left: 1.4em; margin: 8px 0 0; display: grid; gap: 8px; }
+@media (max-width: 480px) {
+  table.plain thead { display: none; }
+  table.plain tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  table.plain th, table.plain td { display: block; border: 0; padding: 2px 0; }
+  table.plain td:last-child { color: var(--text-2); font-size: .92em; }
+  table.plain td:last-child::before { content: '用途：'; }
+}

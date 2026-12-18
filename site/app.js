@@ -292,7 +292,7 @@ function viewHome() {
       ${Object.entries(STORES).map(([k, n]) => `<a class="chip" href="#/browse?store=${k}"${here === k ? ' aria-current="true"' : ''}>${n}</a>`).join('')}
     </div></section>
     ${recent.length ? `<section><h2>最近看過</h2>${listHTML(recent)}</section>` : ''}
-    <footer class="site">收錄 ${DB.products.length} 項商品 · 資料更新 ${esc(DB.meta.updatedAt || '')}<br><a href="#/about">關於與資料來源</a></footer>
+    <footer class="site">收錄 ${DB.products.length} 項商品 · 資料更新 ${esc(DB.meta.updatedAt || '')}<br><a href="#/about">關於與隱私</a> · <a href="#/feedback">意見回饋</a></footer>
   </div>`;
   bindSearch();
 }
@@ -586,6 +586,7 @@ function viewSettings() {
     <section class="card"><fieldset><legend>商品頁顯示的區塊</legend>${check('sec', SECTIONS, prefs.sections)}</fieldset>
       <fieldset><legend>營養表的欄位</legend>${check('col', NUTCOLS, prefs.nutCols)}</fieldset></section>
     <section class="card">${chipGroup('size', SIZE_NAMES, document.documentElement.dataset.size || 'm', '字的大小')}</section>
+    <p class="small"><a href="#/about">關於與隱私</a> · <a href="#/feedback">意見回饋</a></p>
     <div class="toolbar"><button class="btn" data-rerun>重新做快速設定</button><button class="btn" data-reset>全部恢復預設</button></div>
   </div>`;
   const saved = () => { savePrefs(); toast('已儲存'); };
@@ -703,15 +704,80 @@ function loadScript(src) {
 }
 
 function viewAbout() {
-  main.innerHTML = `<article class="stack"><h1>關於翻背面</h1>
-    <p>在超市拿起加工食品時，先在這裡查它的成分、營養標示和過敏原，決定要不要買。</p>
-    <section class="card"><h2>資料來源</h2><ul>
+  document.title = '關於與隱私｜翻背面';
+  const row = (what, who, why) => `<tr><th scope="row">${what}</th><td>${who}</td><td>${why}</td></tr>`;
+  main.innerHTML = `<article class="stack about"><h1>關於與隱私</h1>
+    <p>在超市拿起加工食品時，先在這裡查它的成分、營養標示和過敏原，再決定要不要買。這是個人經營的免費網站，沒有廣告，也不賣任何東西。</p>
+    <nav class="chips" aria-label="本頁目錄"><a class="chip" href="#privacy" data-jump>收集哪些資料</a><a class="chip" href="#upload" data-jump>上傳與登入</a><a class="chip" href="#sources" data-jump>資料來源</a><a class="chip" href="#/feedback">意見回饋</a></nav>
+
+    <section class="card" id="privacy"><h2>我們收集哪些資料、為什麼</h2>
+      <p>我們盡量少收集。下面列出這個網站會經手的所有資料：</p>
+      <div class="table-wrap"><table class="plain">
+        <thead><tr><th scope="col">項目</th><th scope="col">收集什麼、誰看得到</th><th scope="col">用途</th></tr></thead>
+        <tbody>
+        ${row('瀏覽次數', '用 GoatCounter 統計看了哪一頁、從哪個網站連進來、瀏覽器種類、螢幕大小、大略國家。不用 cookie，不儲存 IP，無法辨識是誰。', '知道哪些功能有人用，決定先改進什麼')}
+        ${row('網站主機', '網站放在 GitHub Pages。和所有網站一樣，主機會留下連線紀錄（含 IP），由 GitHub 依其隱私政策處理，我們看不到。', '提供網頁')}
+        ${row('商品圖片', '圖片直接從萬家福線上購物、喜年來官網、Open Food Facts 載入，這些網站會看到你的 IP。', '顯示商品照片，方便辨認')}
+        ${row('條碼掃描', '部分手機需要從 jsDelivr 下載條碼辨識程式。相機畫面只在你的手機上辨識，不會上傳。', '掃條碼找商品')}
+        ${row('回報與回饋表單', '使用 Google 表單，不要求登入，不收集 email。你填的內容只有站長看得到。', '修正資料、收集建議')}
+        ${row('存在你手機裡的', '收藏、最近看過、篩選條件、偏好設定、所在通路。只存在這支手機的瀏覽器裡，不會上傳；清除瀏覽資料就會消失。', '記住你的設定')}
+        </tbody></table></div>
+      <p class="small muted">我們不放廣告追蹤、不使用第三方 cookie、不要求電話或地址，也不會把任何資料賣給別人。</p>
+    </section>
+
+    <section class="card" id="upload"><h2>上傳照片與登入（即將開放）</h2>
+      <p>之後大家可以拍商品背面上傳，一起把資料補齊。上傳的照片由站長轉成文字，再請另外三位使用者對照確認，三人都確認無誤才會上線。</p>
+      <h3>為什麼上傳要登入</h3>
+      <ul>
+        <li>避免有人大量上傳不相關或不當的照片。</li>
+        <li>確認資料的三個人必須是不同的人，需要能分辨誰是誰。</li>
+        <li>讓你可以看到自己上傳的照片處理到哪裡。</li>
+      </ul>
+      <h3>登入後會收集什麼</h3>
+      <ul>
+        <li>使用 Google 登入，只取得 email 和名稱，存在 Supabase（資料庫服務，主機在東京）。登入時 Google 的畫面會顯示「supabase.co」，那就是我們的資料庫。</li>
+        <li>email 只用於登入和防止濫用，不會公開，也不會寄信給你。其他使用者只看得到照片和文字，看不到是誰上傳或確認的。</li>
+        <li>照片上傳前會先在你的手機上壓縮，同時去掉照片裡的拍攝地點和手機型號等資訊。請避免拍到人臉、手或發票。</li>
+        <li>上傳的照片和轉出的文字會以 <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.zh-hant" target="_blank" rel="noopener">CC BY-SA 4.0</a> 授權公開，讓這些資料可以一直被大家使用。</li>
+      </ul>
+      <h3>不想登入也可以</h3>
+      <p>可以不登入直接上傳。系統會在你的手機產生一組隨機代號，不需要 email。為了防止濫用，每天最多上傳 3 次，而且一律由站長人工處理，速度會比較慢。</p>
+      <p class="small muted">想刪除你上傳的資料或帳號，請透過<a target="_blank" rel="noopener" href="${esc(reportURL(null, { type: '其他建議' }))}">回報表單</a>告訴我們。</p>
+    </section>
+
+    <section class="card" id="sources"><h2>資料來源</h2><ul>
       <li>萬家福線上購物商品頁</li><li>品牌官方網站</li><li>Open Food Facts（ODbL 授權）</li><li>使用者回報與實際包裝照片</li></ul>
-      <p class="small muted">資料可能與實際包裝不同（例如配方更新），請以包裝標示為準。每筆資料都標有來源與更新日期。</p></section>
+      <p class="small muted">資料可能和實際包裝不同（例如配方更新），請以包裝標示為準。每筆資料都標有來源和更新日期。</p></section>
     <section class="card"><h2>標籤怎麼來的</h2><p>「有機」「雨林友善」「動物福利」「非基因改造」「CAS」「產銷履歷」只依包裝上的認證標章或法定標示判斷；包裝上「天然」「健康」等宣稱不採計。</p></section>
-    <section class="card"><h2>圖片與權利</h2><p>商品圖片版權屬於各品牌或原拍攝者，本站僅用於辨識商品。如權利人希望移除，請透過<a target="_blank" rel="noopener" href="${esc(reportURL(null, { type: '其他建議' }))}">回報表單</a>告知，我們會盡快處理。</p></section>
-    <section class="card"><h2>隱私</h2><p>收藏、最近看過和篩選條件只存在你的瀏覽器裡，不會上傳。網站使用 GoatCounter 計算瀏覽次數，不使用 cookie、不追蹤個人。</p></section>
-    <p class="small muted">本站不提供醫療或營養建議。</p>
+    <section class="card"><h2>圖片與權利</h2><p>商品圖片版權屬於各品牌或原拍攝者，本站僅用於辨識商品。如果權利人希望移除，請透過<a target="_blank" rel="noopener" href="${esc(reportURL(null, { type: '其他建議' }))}">回報表單</a>告知，我們會盡快處理。</p></section>
+    <p class="small muted">本站不提供醫療或營養建議。有慢性病或過敏的人，請以包裝標示和醫師、營養師的建議為準。</p>
+  </article>`;
+  main.onclick = (e) => {
+    const a = e.target.closest('[data-jump]'); if (!a) return;
+    e.preventDefault(); document.querySelector(a.getAttribute('href'))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+}
+
+// 意見回饋與規劃中的功能（順序依 docs/audience-priorities.md）
+const ROADMAP = [
+  ['nutrition-gaps', '補齊熱量、糖、鈉的資料', '目前還有一百多項商品缺營養標示'],
+  ['veg-allergen', '素食與過敏原資料更完整', '讓吃素和有過敏的人提醒更準確'],
+  ['upload', '拍背面上傳，一起補資料', '開發中'],
+  ['more-products', '收錄更多商品和品牌', '例如超商自有品牌、進口零食'],
+  ['sort', '依熱量、糖、蛋白質排序', '在同一類裡找比較低糖或高蛋白的'],
+  ['compare', '兩項商品並排比較', '貨架前比較兩個選擇'],
+  ['additive-info', '添加物說明更詳細', '用途、法規限量、常見疑問'],
+];
+function viewFeedback() {
+  document.title = '意見回饋｜翻背面';
+  main.innerHTML = `<article class="stack"><h1>意見回饋</h1>
+    <section class="card"><h2>給我們建議</h2>
+      <p>哪裡不好用、想要什麼功能、發現資料有錯，都歡迎告訴我們。不需要登入，也不會收集 email。</p>
+      <a class="btn primary block" target="_blank" rel="noopener" href="${esc(reportURL(null, { type: '其他建議' }))}">填寫回饋表單</a>
+      <p class="small muted">單一商品的資料有錯，可以在該商品頁最下方按「回報資料有誤」，會自動帶入商品名稱。</p></section>
+    <section class="card"><h2>接下來打算做的</h2>
+      <p class="small muted">大致依照會用到的人數排序。之後會開放投票，讓大家一起決定先做哪個；在那之前，可以透過回饋表單告訴我們你最想要哪一項。</p>
+      <ol class="roadmap">${ROADMAP.map(([, t, d]) => `<li><strong>${esc(t)}</strong><br><span class="small muted">${esc(d)}</span></li>`).join('')}</ol></section>
   </article>`;
 }
 
@@ -735,6 +801,7 @@ function route() {
   else if (seg[0] === 'scan') viewScan();
   else if (seg[0] === 'about') viewAbout();
   else if (seg[0] === 'settings') viewSettings();
+  else if (seg[0] === 'feedback') viewFeedback();
   else viewHome();
   window.scrollTo(0, 0);
   if (window.goatcounter?.count) window.goatcounter.count({ path: location.pathname + location.hash });
