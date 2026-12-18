@@ -680,9 +680,12 @@ async function viewScan(params = new URLSearchParams()) {
       <a class="btn primary" href="#/upload?code=${code}">拍照上傳這項商品</a>
       <a class="btn" target="_blank" rel="noopener" href="${esc(reportURL(null, { type: '查無此商品', barcode: code }))}">只回報，不拍照</a></div></div>`);
   };
+  startScanner($('#video'), onCode, msg);
+}
+// 相機掃條碼：掃到就呼叫 onCode。掃描頁和上傳頁共用；換頁時 route() 會呼叫 scanStop 關相機
+async function startScanner(video, onCode, msg) {
   if (!navigator.mediaDevices?.getUserMedia) { msg('這個瀏覽器無法使用相機，請手動輸入條碼。'); return; }
   try {
-    const video = $('#video');
     const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
     video.srcObject = stream; await video.play();
     let active = true;
@@ -802,8 +805,8 @@ function viewFeedback() {
 
 // ---------- 共創（上傳、管理）：用到才載入 ----------
 let contribMod = null;
-const contrib = () => import('./contribute.js?v=1').then((m) => (contribMod = m));
-const ctx = () => ({ main, $, esc, toast, icon, DB, CFG, brandName, NUTRIENTS, route });
+const contrib = () => import('./contribute.js?v=2').then((m) => (contribMod = m));
+const ctx = () => ({ main, $, esc, toast, icon, DB, CFG, brandName, NUTRIENTS, route, startScanner, stopScanner: () => scanStop?.() });
 
 // 懸浮的「幫忙補資料」按鈕：只在查詢類頁面出現；商品頁直接帶入該商品
 function updateFab(seg) {

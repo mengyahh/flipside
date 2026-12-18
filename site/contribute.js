@@ -165,6 +165,36 @@ async function compress(file) {
 }
 
 // ---------- 上傳 ----------
+const STORES = ['全聯', '7-11', '全家', '家樂福', '美廉社', '其他'];
+const MAX_ITEMS = { anon: 3, user: 10 };
+
+function itemHTML(n, { code = '', name = '', stores = [], other = '' } = {}) {
+  return `<section class="card up-item" data-item="${n}">
+    <div class="item-head"><h2>商品 <span data-num></span></h2><button type="button" class="link-btn small" data-del-item>移除這筆</button></div>
+    <label for="upCode-${n}"><strong>條碼</strong> <span class="small muted">（包裝上的數字）</span></label>
+    <div class="row"><input id="upCode-${n}" class="field" data-code inputmode="numeric" autocomplete="off" maxlength="14" placeholder="例如 4710000000000" value="${C.esc(code)}">
+      <button type="button" class="btn" data-scan>${C.icon.scan}掃描</button></div>
+    <div data-match aria-live="polite"></div>
+    <label for="upName-${n}" class="mt"><strong>商品名稱</strong> <span class="small muted">（可不填）</span></label>
+    <input id="upName-${n}" class="field" data-name maxlength="100" autocomplete="off" placeholder="例如 義美 小泡芙 巧克力" value="${C.esc(name)}">
+    <fieldset class="mt" data-changes hidden><legend><strong>哪裡和網站上不一樣？</strong></legend>
+      <div class="chips">${CHANGES.map((x) => `<label class="chip"><input type="checkbox" name="chg-${n}" value="${x}"> ${x}</label>`).join('')}</div>
+    </fieldset>
+    <fieldset class="mt"><legend><strong>在哪裡買的？</strong> <span class="small muted">（可複選，可不填）</span></legend>
+      <div class="chips">${STORES.map((x) => `<label class="chip"><input type="checkbox" name="store-${n}" value="${x}" ${stores.includes(x) ? 'checked' : ''}> ${x}</label>`).join('')}</div>
+      <input class="field mt" data-store-other maxlength="20" autocomplete="off" placeholder="哪一家？例如 好市多" aria-label="其他店家名稱" value="${C.esc(other)}" ${stores.includes('其他') ? '' : 'hidden'}>
+    </fieldset>
+    <h3 class="mt">照片 <span class="small muted">（成分表、營養標示至少一張）</span></h3>
+    <div class="slots">${SLOTS.map(([k, nm], i) => `<div class="slot" data-slot="${k}">
+      <input type="file" accept="image/*" id="ph-${k}-${n}" class="sr" data-file="${k}">
+      <label for="ph-${k}-${n}" class="slot-btn"><span class="ph" aria-hidden="true">＋</span><span>${nm}${i === 2 ? '<br><span class="small muted">可不拍</span>' : ''}</span></label>
+    </div>`).join('')}</div>
+    <label for="upNote-${n}" class="mt"><strong>備註</strong> <span class="small muted">（可不填）</span></label>
+    <textarea id="upNote-${n}" class="field" data-note rows="2" maxlength="200" placeholder="例如：這是新包裝"></textarea>
+    <p class="small item-msg" data-msg role="status" aria-live="polite"></p>
+  </section>`;
+}
+
 async function viewUpload(params) {
   document.title = '拍照上傳｜翻背面';
   const ses = await session();
@@ -174,69 +204,108 @@ async function viewUpload(params) {
     bindLogin(() => C.route()); bindAboutJump();
     return;
   }
+  const max = isAnon(ses) ? MAX_ITEMS.anon : MAX_ITEMS.user;
   const code0 = params.get('code') || prod?.variants?.flatMap((v) => v.barcodes || [])[0] || '';
   C.main.innerHTML = `<form class="stack upload" novalidate>
     <h1>拍照上傳</h1>
     ${accountBar(ses)}
-    <section class="card">
-      <label for="upCode"><strong>條碼</strong> <span class="small muted">（包裝上的數字）</span></label>
-      <div class="row"><input id="upCode" class="field" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="例如 4710000000000" value="${C.esc(code0)}">
-        <a class="btn" href="#/scan?up=1">${C.icon.scan}掃描</a></div>
-      <div id="upMatch" aria-live="polite"></div>
-      <label for="upName" class="mt"><strong>商品名稱</strong> <span class="small muted">（可不填）</span></label>
-      <input id="upName" class="field" maxlength="100" autocomplete="off" placeholder="例如 義美 小泡芙 巧克力" value="${prod ? C.esc(`${C.brandName(prod.brand)} ${prod.name}`) : ''}">
-    </section>
-    <section class="card" id="changes" hidden>
-      <fieldset><legend><strong>哪裡和網站上不一樣？</strong></legend>
-        <div class="chips">${CHANGES.map((x) => `<label class="chip"><input type="checkbox" name="chg" value="${x}"> ${x}</label>`).join('')}</div>
-      </fieldset>
-    </section>
-    <section class="card">
-      <h2>照片</h2>
-      <p class="small muted">成分表、營養標示至少拍一張。</p>
-      <div class="slots">${SLOTS.map(([k, n], i) => `<div class="slot" data-slot="${k}">
-        <input type="file" accept="image/*" id="ph-${k}" class="sr" data-file="${k}">
-        <label for="ph-${k}" class="slot-btn"><span class="ph" aria-hidden="true">＋</span><span>${n}${i === 2 ? '<br><span class="small muted">可不拍</span>' : ''}</span></label>
-      </div>`).join('')}</div>
-      <details class="more small"><summary>怎麼拍比較清楚</summary><ul class="tight">
-        <li>把包裝攤平，整張表都要拍進去，字要對得到焦。</li>
-        <li>避開燈光反光，可以稍微斜一點拍。</li>
-        <li>請不要拍到人臉、手或發票。</li></ul></details>
-    </section>
-    <section class="card">
-      <label for="upNote"><strong>備註</strong> <span class="small muted">（可不填）</span></label>
-      <textarea id="upNote" class="field" rows="2" maxlength="250" placeholder="例如：這是新包裝、在全聯買的"></textarea>
-    </section>
+    <details class="more small"><summary>怎麼拍比較清楚</summary><ul class="tight">
+      <li>把包裝攤平，整張表都要拍進去，字要對得到焦。</li>
+      <li>避開燈光反光，可以稍微斜一點拍。</li>
+      <li>請不要拍到人臉、手或發票。</li></ul></details>
+    <div id="items" class="stack"></div>
+    <button type="button" class="btn block" data-add>＋ 再加一項商品</button>
+    <p class="small muted center" id="addNote"></p>
     <p class="small muted">送出即表示同意照片和轉出的文字以 CC BY-SA 4.0 授權公開。</p>
     <button class="btn primary block" type="submit" data-submit>送出</button>
     <p id="upMsg" class="small" role="status" aria-live="polite"></p>
   </form>`;
   bindLogin(() => C.route());
   const form = C.$('form.upload');
-  const files = {};
-  let matched = prod || null;
+  const box = C.$('#items');
+  const items = new Map(); // 編號 → { el, files, matched }
+  let seq = 0;
 
-  const showMatch = () => {
-    const code = C.$('#upCode').value.replace(/\D/g, '');
-    const p = C.DB.byBarcode.get(code) || (prod && !code ? prod : null);
-    matched = p || (prod && prod.variants?.some((v) => v.barcodes?.includes(code)) ? prod : null);
-    C.$('#upMatch').innerHTML = matched
-      ? `<p class="notice small">網站上已經有這項商品：<a href="#/p/${encodeURIComponent(matched.id)}">${C.esc(C.brandName(matched.brand))} ${C.esc(matched.name)}</a>。上傳可以幫忙更新或更正。</p>`
-      : code.length >= 8 ? '<p class="small muted">網站上還沒有這項商品，謝謝你幫忙新增。</p>' : '';
-    C.$('#changes').hidden = !matched;
-    if (matched && !C.$('#upName').value) C.$('#upName').value = `${C.brandName(matched.brand)} ${matched.name}`;
+  const renumber = () => {
+    const els = [...box.querySelectorAll('.up-item')];
+    els.forEach((el, i) => {
+      el.querySelector('[data-num]').textContent = els.length > 1 ? `${i + 1}` : '';
+      el.querySelector('[data-del-item]').hidden = els.length < 2;
+    });
+    const full = els.length >= max;
+    C.$('[data-add]').hidden = full;
+    C.$('#addNote').textContent = full ? `一次最多 ${max} 項${isAnon(ses) ? '（不登入每天最多 3 筆）' : ''}。` : '';
+    C.$('[data-submit]').textContent = els.length > 1 ? `送出 ${els.length} 項` : '送出';
   };
-  showMatch();
-  C.$('#upCode').addEventListener('input', showMatch);
+  const addItem = (init = {}) => {
+    const n = ++seq;
+    box.insertAdjacentHTML('beforeend', itemHTML(n, init));
+    const el = box.lastElementChild;
+    const it = { el, files: {}, matched: n === 1 ? prod : null, prod: n === 1 ? prod : null };
+    items.set(String(n), it);
+    showMatch(it);
+    renumber();
+    return it;
+  };
+  const itemOf = (node) => items.get(node.closest('.up-item')?.dataset.item);
 
-  form.addEventListener('change', async (e) => {
-    const k = e.target.dataset.file; if (!k) return;
-    const f = e.target.files?.[0]; if (!f) return;
-    const slot = C.$(`[data-slot="${k}"]`, form);
+  function showMatch(it) {
+    const el = it.el;
+    const code = el.querySelector('[data-code]').value.replace(/\D/g, '');
+    const p0 = it.prod;
+    it.matched = C.DB.byBarcode.get(code) || (p0 && (!code || p0.variants?.some((v) => v.barcodes?.includes(code))) ? p0 : null);
+    const m = it.matched;
+    el.querySelector('[data-match]').innerHTML = m
+      ? `<p class="notice small">網站上已經有這項商品：<a href="#/p/${encodeURIComponent(m.id)}">${C.esc(C.brandName(m.brand))} ${C.esc(m.name)}</a>。上傳可以幫忙更新或更正。</p>`
+      : code.length >= 8 ? '<p class="small muted">網站上還沒有這項商品，謝謝你幫忙新增。</p>' : '';
+    el.querySelector('[data-changes]').hidden = !m;
+    const nm = el.querySelector('[data-name]');
+    if (m && !nm.value) nm.value = `${C.brandName(m.brand)} ${m.name}`;
+  }
+
+  // 在本頁開相機掃條碼，掃完填回那一項（不離開頁面，已填的其他項不會不見）
+  function openScanner(it) {
+    const ov = document.createElement('div');
+    ov.className = 'scan-overlay';
+    ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', '掃描條碼');
+    ov.innerHTML = `<div class="scan-box"><video playsinline muted aria-label="相機畫面"></video><div class="frame" aria-hidden="true"></div></div>
+      <p class="scan-msg" aria-live="polite">將條碼放進框內。</p>
+      <button type="button" class="btn block">取消</button>`;
+    C.main.appendChild(ov);
+    let done = false;
+    const close = () => { done = true; C.stopScanner(); ov.remove(); };
+    ov.querySelector('button').addEventListener('click', close);
+    const msg = (t) => { ov.querySelector('.scan-msg').textContent = t; };
+    C.startScanner(ov.querySelector('video'), (code) => {
+      if (done) return;
+      close();
+      const inp = it.el.querySelector('[data-code]');
+      inp.value = String(code).replace(/\D/g, '');
+      showMatch(it);
+      C.toast(`已填入條碼 ${inp.value}`);
+    }, msg).then(() => { if (done) C.stopScanner(); });
+  }
+
+  addItem({ code: code0, name: prod ? `${C.brandName(prod.brand)} ${prod.name}` : '' });
+
+  on('input', (e) => { if (e.target.matches('[data-code]')) showMatch(itemOf(e.target)); });
+  on('change', async (e) => {
+    const t = e.target;
+    if (t.name?.startsWith('store-')) {
+      if (t.value === '其他') {
+        const o = t.closest('fieldset').querySelector('[data-store-other]');
+        o.hidden = !t.checked; if (t.checked) o.focus();
+      }
+      return;
+    }
+    const k = t.dataset.file; if (!k) return;
+    const f = t.files?.[0]; if (!f) return;
+    const it = itemOf(t);
+    const slot = t.closest('.slot');
     slot.classList.add('busy');
     try {
       const blob = await compress(f);
-      files[k] = blob;
+      it.files[k] = blob;
       const url = URL.createObjectURL(blob);
       const name = SLOTS.find(([x]) => x === k)[1];
       slot.querySelector('label').innerHTML = `<img src="${url}" alt="${name}照片預覽"><span>${name} · 重拍</span>`;
@@ -244,62 +313,125 @@ async function viewUpload(params) {
       slot.insertAdjacentHTML('beforeend', `<button type="button" class="rm small" data-rm="${k}" aria-label="移除${name}照片">移除</button>`);
     } catch (err) { C.toast(err.message || '無法讀取這張照片'); }
     slot.classList.remove('busy');
-    e.target.value = '';
+    t.value = '';
   });
-  form.addEventListener('click', (e) => {
-    const rm = e.target.closest('[data-rm]'); if (!rm) return;
-    const k = rm.dataset.rm; delete files[k];
-    const [, name] = SLOTS.find(([x]) => x === k);
-    const slot = rm.closest('.slot');
-    slot.querySelector('label').innerHTML = `<span class="ph" aria-hidden="true">＋</span><span>${name}</span>`;
-    rm.remove();
+  on('click', (e) => {
+    const rm = e.target.closest('[data-rm]');
+    if (rm) {
+      const it = itemOf(rm); const k = rm.dataset.rm; delete it.files[k];
+      const [, name] = SLOTS.find(([x]) => x === k);
+      rm.closest('.slot').querySelector('label').innerHTML = `<span class="ph" aria-hidden="true">＋</span><span>${name}</span>`;
+      rm.remove(); return;
+    }
+    const sc = e.target.closest('[data-scan]'); if (sc) { openScanner(itemOf(sc)); return; }
+    if (e.target.closest('[data-add]')) {
+      // 新的一項沿用上一項的購買地點（通常是同一趟買的）
+      const last = [...items.values()].pop();
+      const stores = last ? [...last.el.querySelectorAll('[name^="store-"]:checked')].map((x) => x.value) : [];
+      const other = last?.el.querySelector('[data-store-other]').value || '';
+      const it = addItem({ stores, other });
+      it.el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    const del = e.target.closest('[data-del-item]');
+    if (del) {
+      const it = itemOf(del);
+      const filled = Object.keys(it.files).length || it.el.querySelector('[data-code]').value || it.el.querySelector('[data-name]').value;
+      if (filled && !confirm('移除這一項？已選的照片也會一起移除。')) return;
+      items.delete(it.el.dataset.item); it.el.remove(); renumber();
+    }
   });
 
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const msg = (t, bad) => { const m = C.$('#upMsg'); m.textContent = t; m.classList.toggle('err', !!bad); };
-    const code = C.$('#upCode').value.replace(/\D/g, '');
-    const name = C.$('#upName').value.trim();
-    const chg = [...form.querySelectorAll('[name="chg"]:checked')].map((x) => x.value);
-    let note = C.$('#upNote').value.trim();
-    if (code && !/^\d{8,14}$/.test(code)) return msg('條碼應該是 8 到 14 位數字。', true);
-    if (!code && !name) return msg('請填條碼或商品名稱，至少一項。', true);
-    if (!files.ingredients && !files.nutrition) return msg('請至少拍成分表或營養標示其中一張。', true);
-    if (matched && !chg.length) return msg('請勾選哪裡和網站上不一樣。', true);
-    if (chg.length) note = `[更新：${chg.join('、')}] ${note}`.trim();
+  // 檢查一項，回傳要送出的內容；有問題就回傳錯誤訊息
+  function collect(it) {
+    const el = it.el;
+    const code = el.querySelector('[data-code]').value.replace(/\D/g, '');
+    const name = el.querySelector('[data-name]').value.trim();
+    const n = el.dataset.item;
+    const chg = [...el.querySelectorAll(`[name="chg-${n}"]:checked`)].map((x) => x.value);
+    let stores = [...el.querySelectorAll(`[name="store-${n}"]:checked`)].map((x) => x.value);
+    const other = el.querySelector('[data-store-other]').value.trim();
+    if (stores.includes('其他')) stores = stores.map((x) => (x === '其他' ? (other || '其他') : x));
+    let note = el.querySelector('[data-note]').value.trim();
+    if (code && !/^\d{8,14}$/.test(code)) return { err: '條碼應該是 8 到 14 位數字。' };
+    if (!code && !name) return { err: '請填條碼或商品名稱，至少一項。' };
+    if (!it.files.ingredients && !it.files.nutrition) return { err: '請至少拍成分表或營養標示其中一張。' };
+    if (it.matched && !chg.length) return { err: '請勾選哪裡和網站上不一樣。' };
+    const tags = [];
+    if (chg.length) tags.push(`[更新：${chg.join('、')}]`);
+    if (stores.length) tags.push(`[購買：${stores.join('、')}]`);
+    note = `${tags.join('')} ${note}`.trim();
+    return { row: { barcode: code || null, name_hint: name || null, product_id: it.matched?.id || null, note: note || null } };
+  }
 
-    const btn = C.$('[data-submit]'); btn.disabled = true; msg('上傳中…');
+  async function sendOne(it, row, say) {
     let id = null;
     try {
-      const { data, error } = await sb.from('submissions')
-        .insert({ barcode: code || null, name_hint: name || null, product_id: matched?.id || null, note: note || null })
-        .select('id').single();
+      const { data, error } = await sb.from('submissions').insert(row).select('id').single();
       if (error) throw error;
       id = data.id;
-      const keys = Object.keys(files);
-      let n = 0;
+      const keys = Object.keys(it.files);
+      let k2 = 0;
       for (const k of keys) {
-        msg(`上傳照片 ${++n}/${keys.length}…`);
-        const { error: e2 } = await sb.storage.from(BUCKET).upload(`${id}/${k}.jpg`, files[k], { contentType: 'image/jpeg', upsert: false });
+        say(`上傳照片 ${++k2}/${keys.length}…`);
+        const { error: e2 } = await sb.storage.from(BUCKET).upload(`${id}/${k}.jpg`, it.files[k], { contentType: 'image/jpeg', upsert: false });
         if (e2) throw e2;
       }
       const { error: e3 } = await sb.from('submissions').update({ photos: keys, status: 'pending' }).eq('id', id);
       if (e3) throw e3;
-      C.main.innerHTML = `<div class="stack"><h1>收到了，謝謝你！</h1>
-        <p>站長會把照片轉成文字，再請其他人對照確認。${isAnon(ses) ? '免登入的上傳由站長人工處理，會慢一點。' : ''}</p>
-        <a class="btn primary block" href="#/upload">再上傳一筆</a>
-        <a class="btn block" href="#/mine">看我的上傳</a></div>`;
-      window.scrollTo(0, 0);
     } catch (err) {
-      console.error(err);
       if (id) { // 清掉沒傳完的
         try {
-          await sb.storage.from(BUCKET).remove(Object.keys(files).map((k) => `${id}/${k}.jpg`));
+          await sb.storage.from(BUCKET).remove(Object.keys(it.files).map((k) => `${id}/${k}.jpg`));
           await sb.from('submissions').delete().eq('id', id);
         } catch {}
       }
-      msg(friendly(err), true); btn.disabled = false;
+      throw err;
     }
+  }
+
+  let sentTotal = 0;
+  on('submit', async (e) => {
+    e.preventDefault();
+    const msg = (t, bad) => { const m = C.$('#upMsg'); m.textContent = t; m.classList.toggle('err', !!bad); };
+    const list = [...items.values()];
+    // 先全部檢查，有問題就停在第一個有問題的項目
+    const rows = [];
+    let firstBad = null;
+    list.forEach((it) => {
+      const r = collect(it);
+      const m = it.el.querySelector('[data-msg]');
+      m.textContent = r.err || ''; m.classList.toggle('err', !!r.err);
+      if (r.err && !firstBad) firstBad = it;
+      rows.push(r.row);
+    });
+    if (firstBad) {
+      msg(list.length > 1 ? '有項目還沒填完整，請看紅字。' : firstBad.el.querySelector('[data-msg]').textContent, true);
+      firstBad.el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    const btn = C.$('[data-submit]'); btn.disabled = true;
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      const pre = list.length > 1 ? `第 ${i + 1}/${list.length} 項：` : '';
+      try {
+        msg(`${pre}上傳中…`);
+        await sendOne(it, rows[i], (t) => msg(pre + t));
+        sentTotal++;
+        items.delete(it.el.dataset.item); it.el.remove();
+      } catch (err) {
+        console.error(err);
+        const left = items.size;
+        msg(`${sentTotal ? `已送出 ${sentTotal} 項。` : ''}${friendly(err)}${left > 1 ? `（還剩 ${left} 項沒送出，可以稍後再按送出）` : ''}`, true);
+        renumber(); btn.disabled = false;
+        return;
+      }
+    }
+    C.main.innerHTML = `<div class="stack"><h1>收到了，謝謝你！</h1>
+      <p>${sentTotal > 1 ? `一共收到 ${sentTotal} 項商品。` : ''}站長會把照片轉成文字，再請其他人對照確認。${isAnon(ses) ? '免登入的上傳由站長人工處理，會慢一點。' : ''}</p>
+      <a class="btn primary block" href="#/upload">再上傳</a>
+      <a class="btn block" href="#/mine">看我的上傳</a></div>`;
+    window.scrollTo(0, 0);
   });
 }
 function friendly(err) {

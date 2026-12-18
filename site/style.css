@@ -267,3 +267,15 @@ pre.code { white-space: pre-wrap; word-break: break-all; background: var(--surfa
 .fab[hidden] { display: none; }
 body.has-fab main { padding-bottom: 72px; }
 @media print { .fab { display: none; } }
+
+/* 一次上傳多項 */
+.item-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.item-head h2 { margin: 0; }
+.link-btn { border: 0; background: none; color: var(--danger-text); text-decoration: underline; cursor: pointer; min-height: 40px; padding: 0 4px; }
+.upload h3 { font-size: 1rem; margin-bottom: 0; }
+.item-msg:empty { display: none; }
+.item-msg.err { color: var(--danger-text); font-weight: 600; }
+.scan-overlay { position: fixed; inset: 0; z-index: 25; background: var(--bg); display: flex; flex-direction: column; gap: 12px;
+  padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); }
+.scan-overlay .scan-box { flex: 0 1 auto; }
+.upload [hidden] { display: none !important; }
