@@ -292,7 +292,7 @@ function viewHome() {
       ${Object.entries(STORES).map(([k, n]) => `<a class="chip" href="#/browse?store=${k}"${here === k ? ' aria-current="true"' : ''}>${n}</a>`).join('')}
     </div></section>
     ${recent.length ? `<section><h2>最近看過</h2>${listHTML(recent)}</section>` : ''}
-    <footer class="site">收錄 ${DB.products.length} 項商品 · 資料更新 ${esc(DB.meta.updatedAt || '')}<br><a href="#/about">關於與隱私</a> · <a href="#/feedback">意見回饋</a></footer>
+    <footer class="site">收錄 ${DB.products.length} 項商品 · 資料更新 ${esc(DB.meta.updatedAt || '')}<br><a href="#/contribute">幫忙補資料</a> · <a href="#/about">關於與隱私</a> · <a href="#/feedback">意見回饋</a></footer>
   </div>`;
   bindSearch();
 }
@@ -309,7 +309,7 @@ function viewBrowse(params, mode = 'browse') {
       (here ? '<p class="notice small">只列出已確認在這家店販售的商品。通路資料還在補，沒列出的不代表沒賣，可以切到「全部通路」找。</p>' : '') +
       (list.length ? listHTML(list) : `<div class="empty"><p>找不到符合的商品。</p>
         ${filterCount() ? '<p><button class="btn" data-reset>清除篩選</button></p>' : ''}
-        <p><a class="btn" target="_blank" rel="noopener" href="${esc(reportURL(null, { type: '查無此商品', name: qq, barcode: /^\d{8,14}$/.test(qq) ? qq : '' }))}">回報缺少這項商品</a></p></div>`);
+        <p class="small">找不到？手邊有這項商品的話，可以<a href="#/upload${/^\d{8,14}$/.test(qq) ? '?code=' + qq : ''}">拍照上傳</a>，或<a target="_blank" rel="noopener" href="${esc(reportURL(null, { type: '查無此商品', name: qq, barcode: /^\d{8,14}$/.test(qq) ? qq : '' }))}">回報缺少這項商品</a>。</p></div>`);
     bindMore(list);
   };
   const activeChips = () => {
@@ -474,7 +474,9 @@ function viewProduct(id, params = new URLSearchParams()) {
       <p>資料來源：${(p.sources || []).map((s) => esc(s.label || s.type)).join('、')}${p.updatedAt ? `（${esc(p.updatedAt)}）` : ''}<br>
       ${p.images?.[0]?.credit ? `圖片來源：${esc(p.images[0].credit)}` : ''}</p>
     </section>
+    ${helpHint(p)}
     <a class="btn block" target="_blank" rel="noopener" href="${esc(reportURL(p))}">回報資料有誤</a>
+    <p class="small muted center">包裝和這裡寫的不一樣？<a href="#/upload?p=${encodeURIComponent(p.id)}">拍照上傳更新</a></p>
   </article>`;
   main.onclick = (e) => {
     const sz = e.target.closest('[data-size]');
@@ -494,7 +496,17 @@ function viewProduct(id, params = new URLSearchParams()) {
     }
     const s = e.target.closest('[data-sub]'); if (s) openSubstance(s.dataset.sub);
   };
-  if (!prefs.onboarded) setTimeout(openQuickSetup, 400);
+  if (!prefs.onboarded) { const h = location.hash; setTimeout(() => { if (location.hash === h && !prefs.onboarded) openQuickSetup(); }, 400); }
+}
+
+// 資料有缺時，在商品頁底部淡淡提示可以幫忙（設定頁可關閉）
+function helpHint(p) {
+  if (prefs.helpHints === false) return '';
+  const miss = [];
+  if (!p.ingredients?.raw && !p.ingredients?.items?.length) miss.push('成分');
+  if (!p.nutrition || !Object.keys(p.nutrition.per100 || p.nutrition.perServing || {}).length) miss.push('營養標示');
+  if (!miss.length) return '';
+  return `<p class="hint small">這項商品還缺${miss.join('和')}。手邊有的話，可以<a href="#/upload?p=${encodeURIComponent(p.id)}">拍背面幫忙補</a>。</p>`;
 }
 
 // ---------- 偏好設定的共用元件 ----------
@@ -586,7 +598,8 @@ function viewSettings() {
     <section class="card"><fieldset><legend>商品頁顯示的區塊</legend>${check('sec', SECTIONS, prefs.sections)}</fieldset>
       <fieldset><legend>營養表的欄位</legend>${check('col', NUTCOLS, prefs.nutCols)}</fieldset></section>
     <section class="card">${chipGroup('size', SIZE_NAMES, document.documentElement.dataset.size || 'm', '字的大小')}</section>
-    <p class="small"><a href="#/about">關於與隱私</a> · <a href="#/feedback">意見回饋</a></p>
+    <section class="card"><div class="checks"><label><input type="checkbox" data-help ${prefs.helpHints !== false ? 'checked' : ''}> 資料有缺時，在商品頁提示可以幫忙補</label></div></section>
+    <p class="small"><a href="#/contribute">幫忙補資料</a> · <a href="#/about">關於與隱私</a> · <a href="#/feedback">意見回饋</a></p>
     <div class="toolbar"><button class="btn" data-rerun>重新做快速設定</button><button class="btn" data-reset>全部恢復預設</button></div>
   </div>`;
   const saved = () => { savePrefs(); toast('已儲存'); };
@@ -607,6 +620,7 @@ function viewSettings() {
     else if (t.name === 'listBasis') prefs.listBasis = t.value;
     else if (t.dataset.sec) prefs.sections[t.dataset.sec] = t.checked;
     else if (t.dataset.col) prefs.nutCols[t.dataset.col] = t.checked;
+    else if ('help' in t.dataset) prefs.helpHints = t.checked;
     else return;
     saved();
   };
@@ -643,8 +657,9 @@ function viewFav() {
 }
 
 let scanStop = null;
-async function viewScan() {
-  main.innerHTML = `<div class="stack"><h1>掃描條碼</h1>
+async function viewScan(params = new URLSearchParams()) {
+  const forUpload = params.get('up') === '1';
+  main.innerHTML = `<div class="stack"><h1>${forUpload ? '掃描要上傳的商品' : '掃描條碼'}</h1>
     <div class="scan-box"><video id="video" playsinline muted aria-label="相機畫面"></video><div class="frame" aria-hidden="true"></div></div>
     <p id="scanMsg" class="muted" aria-live="polite">將條碼放進框內。</p>
     <form data-manual class="search"><label class="sr" for="code">手動輸入條碼</label>${icon.search}
@@ -655,12 +670,14 @@ async function viewScan() {
   const onCode = (code) => {
     if (!code) return;
     scanStop?.();
+    if (forUpload) { location.hash = `#/upload?code=${code}`; return; }
     const p = DB.byBarcode.get(code);
     if (p) { location.hash = `#/p/${encodeURIComponent(p.id)}?code=${code}`; return; }
     main.insertAdjacentHTML('beforeend', `<div class="card" style="margin-top:16px"><h2>找不到條碼 ${esc(code)}</h2>
       <p class="muted">這項商品還沒有收錄，或我們還沒有它的條碼。可以試試用品名搜尋。</p>
       <div class="toolbar"><a class="btn" href="#/browse">用品名搜尋</a>
-      <a class="btn primary" target="_blank" rel="noopener" href="${esc(reportURL(null, { type: '查無此商品', barcode: code }))}">回報這項商品</a></div></div>`);
+      <a class="btn primary" href="#/upload?code=${code}">拍照上傳這項商品</a>
+      <a class="btn" target="_blank" rel="noopener" href="${esc(reportURL(null, { type: '查無此商品', barcode: code }))}">只回報，不拍照</a></div></div>`);
   };
   if (!navigator.mediaDevices?.getUserMedia) { msg('這個瀏覽器無法使用相機，請手動輸入條碼。'); return; }
   try {
@@ -720,13 +737,14 @@ function viewAbout() {
         ${row('商品圖片', '圖片直接從萬家福線上購物、喜年來官網、Open Food Facts 載入，這些網站會看到你的 IP。', '顯示商品照片，方便辨認')}
         ${row('條碼掃描', '部分手機需要從 jsDelivr 下載條碼辨識程式。相機畫面只在你的手機上辨識，不會上傳。', '掃條碼找商品')}
         ${row('回報與回饋表單', '使用 Google 表單，不要求登入，不收集 email。你填的內容只有站長看得到。', '修正資料、收集建議')}
-        ${row('存在你手機裡的', '收藏、最近看過、篩選條件、偏好設定、所在通路。只存在這支手機的瀏覽器裡，不會上傳；清除瀏覽資料就會消失。', '記住你的設定')}
+        ${row('上傳與登入', '只有使用「幫忙補資料」時才會連到 Supabase（資料庫，主機在東京），並從 jsDelivr 下載它的程式。詳見下方「上傳照片與登入」。', '收照片、記錄處理進度')}
+        ${row('存在你手機裡的', '收藏、最近看過、篩選條件、偏好設定、所在通路；有使用上傳的話，還有登入狀態。只存在這支手機的瀏覽器裡；清除瀏覽資料就會消失。', '記住你的設定')}
         </tbody></table></div>
       <p class="small muted">我們不放廣告追蹤、不使用第三方 cookie、不要求電話或地址，也不會把任何資料賣給別人。</p>
     </section>
 
-    <section class="card" id="upload"><h2>上傳照片與登入（即將開放）</h2>
-      <p>之後大家可以拍商品背面上傳，一起把資料補齊。上傳的照片由站長轉成文字，再請另外三位使用者對照確認，三人都確認無誤才會上線。</p>
+    <section class="card" id="upload"><h2>上傳照片與登入</h2>
+      <p>大家可以<a href="#/contribute">拍商品背面上傳</a>，一起把資料補齊。上傳的照片由站長轉成文字，再請另外三位使用者對照確認，三人都確認無誤才會上線。</p>
       <h3>為什麼上傳要登入</h3>
       <ul>
         <li>避免有人大量上傳不相關或不當的照片。</li>
@@ -742,7 +760,7 @@ function viewAbout() {
       </ul>
       <h3>不想登入也可以</h3>
       <p>可以不登入直接上傳。系統會在你的手機產生一組隨機代號，不需要 email。為了防止濫用，每天最多上傳 3 次，而且一律由站長人工處理，速度會比較慢。</p>
-      <p class="small muted">想刪除你上傳的資料或帳號，請透過<a target="_blank" rel="noopener" href="${esc(reportURL(null, { type: '其他建議' }))}">回報表單</a>告訴我們。</p>
+      <p class="small muted">還沒處理的上傳，可以在「我的上傳」自己刪除。想刪除其他資料或帳號，請透過<a target="_blank" rel="noopener" href="${esc(reportURL(null, { type: '其他建議' }))}">回報表單</a>告訴我們。</p>
     </section>
 
     <section class="card" id="sources"><h2>資料來源</h2><ul>
@@ -762,7 +780,7 @@ function viewAbout() {
 const ROADMAP = [
   ['nutrition-gaps', '補齊熱量、糖、鈉的資料', '目前還有一百多項商品缺營養標示'],
   ['veg-allergen', '素食與過敏原資料更完整', '讓吃素和有過敏的人提醒更準確'],
-  ['upload', '拍背面上傳，一起補資料', '開發中'],
+  ['upload', '拍背面上傳，一起補資料', '已開放上傳；請大家幫忙確認文字的功能開發中'],
   ['more-products', '收錄更多商品和品牌', '例如超商自有品牌、進口零食'],
   ['sort', '依熱量、糖、蛋白質排序', '在同一類裡找比較低糖或高蛋白的'],
   ['compare', '兩項商品並排比較', '貨架前比較兩個選擇'],
@@ -781,9 +799,15 @@ function viewFeedback() {
   </article>`;
 }
 
+// ---------- 共創（上傳、管理）：用到才載入 ----------
+let contribMod = null;
+const contrib = () => import('./contribute.js?v=1').then((m) => (contribMod = m));
+const ctx = () => ({ main, $, esc, toast, icon, DB, CFG, brandName, NUTRIENTS, route });
+
 // ---------- 路由 ----------
 function route() {
   scanStop?.();
+  contribMod?.cleanup();
   main.onclick = null; main.onchange = null;
   const [path, qs] = location.hash.slice(1).split('?');
   const params = new URLSearchParams(qs || '');
@@ -798,7 +822,10 @@ function route() {
   else if (seg[0] === 'search') viewBrowse(params, 'search');
   else if (seg[0] === 'p') viewProduct(decodeURIComponent(seg[1] || ''), params);
   else if (seg[0] === 'fav') viewFav();
-  else if (seg[0] === 'scan') viewScan();
+  else if (seg[0] === 'scan') viewScan(params);
+  else if (['contribute', 'upload', 'mine', 'admin'].includes(seg[0])) contrib().then((m) => m.view(seg[0], params, ctx())).catch((e) => {
+    console.error(e); main.innerHTML = '<div class="empty"><p>無法載入上傳功能，請檢查網路後重新整理。</p></div>';
+  });
   else if (seg[0] === 'about') viewAbout();
   else if (seg[0] === 'settings') viewSettings();
   else if (seg[0] === 'feedback') viewFeedback();
@@ -817,7 +844,11 @@ $('#textSizeBtn').addEventListener('click', () => {
 });
 
 window.addEventListener('hashchange', route);
-loadData().then(route).catch((e) => {
+loadData().then(async () => {
+  // Google 登入回來（網址帶 ?code=），先完成登入再顯示頁面
+  if (/[?&](code|error)=/.test(location.search)) await contrib().then((m) => m.finishLogin(ctx())).catch(console.error);
+  route();
+}).catch((e) => {
   console.error(e);
   main.innerHTML = '<div class="empty"><p>資料載入失敗，請檢查網路後重新整理。</p></div>';
 });

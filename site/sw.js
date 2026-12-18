@@ -13,6 +13,7 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  if (url.hostname.endsWith('supabase.co')) return; // 上傳的私人照片不快取
   if (url.origin === location.origin) {
     // 同源：網路優先，離線時用快取
     e.respondWith(fetch(req).then((res) => {
