@@ -250,3 +250,11 @@ create policy "刪照片" on storage.objects for delete to authenticated
     and exists (select 1 from public.submissions s
       where s.id::text = (storage.foldername(name))[1]
         and ((s.user_id = auth.uid() and s.status in ('uploading', 'pending')) or public.is_admin())));
+
+-- ---------- 資料表權限（不依賴專案的自動授權設定；實際能做什麼仍由上面的 RLS 規則決定） ----------
+revoke all on public.admins, public.submissions, public.transcriptions, public.confirmations, public.roadmap_votes from anon;
+grant select on public.admins to authenticated;
+grant select, insert, update, delete on public.submissions to authenticated;
+grant select, insert, update, delete on public.transcriptions to authenticated;
+grant select, insert on public.confirmations to authenticated;
+grant select, insert, delete on public.roadmap_votes to authenticated;

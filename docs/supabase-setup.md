@@ -1,5 +1,12 @@
 # Supabase 設定步驟
 
+## 目前狀態（2026-12-18）
+
+- 專案：flipside（Organization: flipside，Tokyo，Free），Project URL：https://mfzgfvifrgayverpwzno.supabase.co
+- 已完成：建立專案、執行 schema.sql、開啟匿名登入、Site URL 與 Redirect URLs、GitHub 變數、每日 keep-alive
+- 尚未完成：Google 登入（第三步）、把自己設成管理者（第四步）
+- 舊專案「mengyahh's Project」（Ireland）沒有使用
+
 用途：存放使用者上傳的包裝照片、轉好的文字，以及三人確認的紀錄。網站本身仍放在 GitHub Pages。全程使用免費方案，不用綁信用卡。
 
 ## 一、建立專案（建議值）
